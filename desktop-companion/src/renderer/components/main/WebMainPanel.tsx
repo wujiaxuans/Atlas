@@ -803,6 +803,7 @@ function RulesDialog({ customRules, onSave, onClose }: any) {
 
 function EntityList({ items, active, onPick, kind, collapsed, onToggleCollapsed, onCreate }: any) {
   const order = ['doing', 'todo', 'done'];
+  const createLabel = kind === 'learn' ? '新建学习项' : '新建任务';
 
   if (collapsed) {
     return (
@@ -819,7 +820,7 @@ function EntityList({ items, active, onPick, kind, collapsed, onToggleCollapsed,
       <div className="mp2-list-head">
         <span>{kind === 'learn' ? '学习项' : '任务'}</span>
         <div className="mp2-list-actions">
-          <button className="mp2-head-icon" onClick={onCreate} title="新建">
+          <button className="mp2-head-icon" onClick={onCreate} title={createLabel} aria-label={createLabel}>
             <Plus size={13} />
           </button>
           <button className="mp2-head-icon" onClick={onToggleCollapsed} title="折叠侧栏">
@@ -864,6 +865,7 @@ function WorkPage({ kind, onOpenBoard }: any) {
   const [createDraft, setCreateDraft] = useState<any | null>(null);
   const [loading, setLoading] = useState(isElectronRenderer());
   const [error, setError] = useState<string | null>(null);
+  const [detailVersion, setDetailVersion] = useState(0);
   const displayItems = [...items].sort((a, b) => priorityNumber(a.priority) - priorityNumber(b.priority));
   const current = displayItems.find((item) => item.id === active) || displayItems[0] || null;
   const tabs = isLearn ? ['对话', '学习详情', '学习计划', 'Quiz', '复盘'] : ['对话', '任务详情', '阶段分析'];
@@ -1047,11 +1049,11 @@ function WorkPage({ kind, onOpenBoard }: any) {
           </TabsList>
 
           <TabsContent value="对话">
-            <ChatPane kind={kind} item={current} onBoardItems={replaceBoardItems} />
+            <ChatPane kind={kind} item={current} onBoardItems={replaceBoardItems} onDetailChanged={() => setDetailVersion((value) => value + 1)} />
           </TabsContent>
           {tabs.filter((name) => name !== '对话').map((name) => (
             <TabsContent key={name} value={name}>
-              <DocPane tab={name} kind={kind} item={current} onBoardItems={replaceBoardItems} />
+              <DocPane tab={name} kind={kind} item={current} onBoardItems={replaceBoardItems} detailVersion={detailVersion} />
             </TabsContent>
           ))}
         </Tabs>
@@ -1074,7 +1076,7 @@ function WorkPage({ kind, onOpenBoard }: any) {
                     className="board-create-title-input"
                     value={createDraft.title}
                     autoFocus
-                    placeholder={isLearn ? '学习项标题' : '任务标题'}
+                    placeholder={isLearn ? '学习项标题' : '任务目标'}
                     onChange={(event) => setCreateDraft((draft: any) => draft ? { ...draft, title: event.target.value } : draft)}
                   />
                   <span className="board-detail-state generating">CREATE</span>
@@ -1116,7 +1118,7 @@ function WorkPage({ kind, onOpenBoard }: any) {
                 <span>{isLearn ? '学习资料' : '工作目录'}</span>
                 <input
                   value={createDraft.materials}
-                  placeholder={isLearn ? '文件、链接或资料说明，可选' : '例如：E:/tx_AIProduct/web，可选'}
+                  placeholder={isLearn ? '文件、链接或资料说明，可选' : '例如：E:/tx_AIProduct/web，必填'}
                   onChange={(event) => setCreateDraft((draft: any) => draft ? { ...draft, materials: event.target.value } : draft)}
                 />
               </label>
@@ -1162,8 +1164,9 @@ function defaultChatMessages(kind: 'daily' | 'learn' | 'office', item: any): { r
   ];
 }
 
-function ChatPane({ kind, item, onBoardItems }: any) {
+function ChatPane({ kind, item, onBoardItems, onDetailChanged }: any) {
   const [activeSession, setActiveSession] = useState('');
+  const [activeSessionFile, setActiveSessionFile] = useState('');
   const [sessions, setSessions] = useState<WorkspaceSession[]>([]);
   const [draft, setDraft] = useState('');
   const [replyDraft, setReplyDraft] = useState('');
@@ -1183,11 +1186,13 @@ function ChatPane({ kind, item, onBoardItems }: any) {
     setReplyError(null);
     setPendingQuestion(null);
     setActiveSession('');
+    setActiveSessionFile('');
 
     if (!window.electron) {
       setMessages(defaultChatMessages(kind, item));
       setSessions([]);
       setActiveSession('');
+      setActiveSessionFile('');
       setLoadingTimeline(false);
       return;
     }
@@ -1203,6 +1208,7 @@ function ChatPane({ kind, item, onBoardItems }: any) {
         if (cancelled) return;
         setSessions(result.session ? [result.session] : []);
         setActiveSession(result.session?.id || '');
+        setActiveSessionFile(result.session?.file || '');
         setPendingQuestion(result.pendingQuestion || null);
         setMessages(result.messages.length > 0 ? result.messages : defaultChatMessages(kind, item));
       })
@@ -1223,7 +1229,7 @@ function ChatPane({ kind, item, onBoardItems }: any) {
 
   async function sendMessage() {
     const text = draft.trim();
-    if (!text || sending) return;
+    if (!text || sending || (window.electron && kind !== 'daily' && !activeSession)) return;
 
     setDraft('');
     setSending(true);
@@ -1236,12 +1242,25 @@ function ChatPane({ kind, item, onBoardItems }: any) {
           message: text,
           parentId: kind === 'daily' ? undefined : item?.id,
           sessionId: activeSession || undefined,
-          sessionFile: kind === 'daily' ? item?.file : undefined,
+          sessionFile: kind === 'daily' ? item?.file : activeSessionFile || undefined,
           itemTitle: item?.title,
           itemSummary: item?.summary,
         })
         : { ok: true, text: '浏览器预览模式不会调用 Claude CLI。' };
       setMessages((list) => [...list, { role: 'assistant', text: result.text }]);
+      if (window.electron && kind !== 'daily') {
+        const timeline = await window.electron.readSessionTimeline({
+          kind,
+          parentId: item?.id,
+          sessionId: activeSession || undefined,
+          sessionFile: activeSessionFile || undefined,
+        });
+        setSessions(timeline.session ? [timeline.session] : []);
+        setActiveSession(timeline.session?.id || activeSession);
+        setActiveSessionFile(timeline.session?.file || activeSessionFile);
+        if (timeline.messages.length > 0) setMessages(timeline.messages);
+        onDetailChanged?.();
+      }
     } catch {
       setMessages((list) => [...list, { role: 'assistant', text: 'Claude 调用失败，请检查设置里的 CLI 配置。' }]);
     } finally {
@@ -1276,6 +1295,7 @@ function ChatPane({ kind, item, onBoardItems }: any) {
       });
       setSessions(timeline.session ? [timeline.session] : []);
       setActiveSession(timeline.session?.id || activeSession);
+      setActiveSessionFile(timeline.session?.file || activeSessionFile);
       setPendingQuestion(timeline.pendingQuestion || null);
       if (timeline.messages.length > 0) setMessages(timeline.messages);
     } catch {
@@ -1347,19 +1367,26 @@ function ChatPane({ kind, item, onBoardItems }: any) {
             <button
               key={session.id}
               className={activeSession === session.id ? 'active' : ''}
-              onClick={() => setActiveSession(session.id)}
+              onClick={() => {
+                setActiveSession(session.id);
+                setActiveSessionFile(session.file);
+              }}
             >
               {session.id}
             </button>
           ))}
         </div>
       )}
+      {window.electron && kind !== 'daily' && !loadingTimeline && !activeSession && (
+        <div className="mp2-tree-empty">先创建或打开任务，绑定 session 后再继续对话。</div>
+      )}
       <div className="mp2-input">
         <span>&gt;</span>
         <textarea
           rows={1}
           value={draft}
-          placeholder="和 Atlas 说点什么"
+          placeholder={kind === 'office' ? '输入消息，Atlas 会写入当前 session' : '和 Atlas 说点什么'}
+          disabled={window.electron && kind !== 'daily' && !activeSession}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === 'Enter' && !event.shiftKey) {
@@ -1368,7 +1395,7 @@ function ChatPane({ kind, item, onBoardItems }: any) {
             }
           }}
         />
-        <button disabled={sending || !draft.trim()} onClick={() => void sendMessage()}><ArrowUp size={14} /></button>
+        <button aria-label="发送" disabled={sending || !draft.trim() || (window.electron && kind !== 'daily' && !activeSession)} onClick={() => void sendMessage()}><ArrowUp size={14} /></button>
       </div>
     </div>
   );
@@ -1782,6 +1809,10 @@ function markdownSubsection(section: string, heading: string): string {
   return section.match(new RegExp(`### ${escaped}\\s*\\n+([\\s\\S]*?)(?=\\n### |$)`))?.[1]?.trim() || '';
 }
 
+function stripMarkdownCodeFence(value: string): string {
+  return value.trim().replace(/^```[^\n]*\n?/, '').replace(/\n?```$/, '').trim();
+}
+
 function MarkdownValue({ value, fallback }: { value?: string; fallback: React.ReactNode }) {
   const text = value?.trim();
   if (!text) return <div className="mp2-doc-list">{fallback}</div>;
@@ -1789,36 +1820,43 @@ function MarkdownValue({ value, fallback }: { value?: string; fallback: React.Re
   return (
     <div className="mp2-doc-list">
       {text.split(/\r?\n/).filter(Boolean).map((line, index) => {
-        const clean = line.replace(/^[-*]\s+/, '').replace(/^\d+\.\s+/, '');
+        const clean = line
+          .replace(/^[-*]\s+\[[ xX]\]\s+/, '')
+          .replace(/^[-*]\s+/, '')
+          .replace(/^\d+\.\s+/, '');
         return <span key={`${clean}-${index}`}>{clean}</span>;
       })}
     </div>
   );
 }
 
-function DocPane({ tab, kind, item, onBoardItems }: any) {
+function DocPane({ tab, kind, item, onBoardItems, detailVersion }: any) {
   const isLearnView = kind === 'learn';
   const profile: any = isLearnView ? learningProfile(item) : officeProfile(item);
   const [detail, setDetail] = useState<WorkspaceBoardItemDetail | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!isLearnView || !item?.id || !window.electron) return;
+    if (!item?.id || !window.electron) return;
     let cancelled = false;
     setDetailError(null);
+    setDetail(null);
 
-    window.electron.readWorkspaceBoardItemDetail({ kind: 'learning', id: item.id })
+    window.electron.readWorkspaceBoardItemDetail({ kind: isLearnView ? 'learning' : 'work', id: item.id })
       .then((next) => {
         if (!cancelled) setDetail(next);
       })
       .catch(() => {
-        if (!cancelled) setDetailError('读取学习详情失败');
+        if (!cancelled) {
+          setDetail(null);
+          setDetailError(isLearnView ? '读取学习详情失败' : '读取任务详情失败');
+        }
       });
 
     return () => {
       cancelled = true;
     };
-  }, [isLearnView, item?.id, item?.ai]);
+  }, [isLearnView, item?.id, item?.ai, detailVersion]);
 
   const learningDetail = detail ? markdownSection(detail.detailMarkdown, '学习详情') : '';
   const learningPlan = detail ? markdownSection(detail.detailMarkdown, '学习计划') : '';
@@ -1831,6 +1869,17 @@ function DocPane({ tab, kind, item, onBoardItems }: any) {
   const materials = markdownSubsection(learningPlan, '资料');
   const quizScope = markdownSubsection(learningPlan, 'Quiz 范围');
   const reviewFocus = markdownSubsection(learningPlan, '复盘重点');
+  const workDetail = detail ? markdownSection(detail.detailMarkdown, '任务详情') : '';
+  const workPhase = detail ? markdownSection(detail.detailMarkdown, '阶段分析') : '';
+  const workGoal = markdownSubsection(workDetail, 'Goal');
+  const workFeatures = markdownSubsection(workDetail, '要实现的功能');
+  const workNextAction = markdownSubsection(workDetail, 'Next Action');
+  const workNotes = markdownSection(detail?.detailMarkdown || '', 'Notes');
+  const workSummary = markdownSection(detail?.detailMarkdown || '', 'AI Summary');
+  const workSmallGoals = markdownSubsection(workPhase, '小目标');
+  const workProgress = markdownSubsection(workPhase, '进展监控');
+  const workRisks = markdownSubsection(workPhase, '风险与阻塞');
+  const workFlowchart = markdownSubsection(workPhase, '流程图');
 
   if (isLearnView && tab === 'Quiz') {
     return <FlashcardQuiz key={item?.id} item={item} profile={profile} />;
@@ -1912,29 +1961,30 @@ function DocPane({ tab, kind, item, onBoardItems }: any) {
   if (!isLearnView && tab === '任务详情') {
     return (
       <div className="mp2-doc">
+        {detailError && <div className="mp2-tree-empty is-error">{detailError}</div>}
         <div className="mp2-doc-grid">
           <section className="mp2-doc-block wide">
             <span className="mp2-doc-label">TASK GOAL</span>
             <h3>目标</h3>
-            <p>{profile.goal}</p>
+            {workGoal ? <p>{workGoal}</p> : <p>{profile.goal}</p>}
           </section>
           <section className="mp2-doc-block">
             <span className="mp2-doc-label">FEATURES</span>
             <h3>要实现的功能</h3>
-            <div className="mp2-doc-list">{profile.features.map((text: string) => <span key={text}>{text}</span>)}</div>
+            <MarkdownValue value={workFeatures} fallback={profile.features.map((text: string) => <span key={text}>{text}</span>)} />
           </section>
           <section className="mp2-doc-block">
             <span className="mp2-doc-label">NEXT ACTION</span>
             <h3>下一步</h3>
-            <p>{profile.next}</p>
+            {workNextAction ? <p>{workNextAction}</p> : <p>{profile.next}</p>}
           </section>
           <section className="mp2-doc-block wide">
             <span className="mp2-doc-label">NOTES</span>
-            <p>{profile.notes}</p>
+            {workNotes ? <p>{workNotes}</p> : <p>{profile.notes}</p>}
           </section>
           <section className="mp2-doc-block wide">
             <span className="mp2-doc-label">AI SUMMARY</span>
-            <p>{profile.summary}</p>
+            {workSummary ? <p>{workSummary}</p> : <p>{profile.summary}</p>}
           </section>
         </div>
       </div>
@@ -1944,30 +1994,38 @@ function DocPane({ tab, kind, item, onBoardItems }: any) {
   if (!isLearnView && tab === '阶段分析') {
     return (
       <div className="mp2-doc">
+        {detailError && <div className="mp2-tree-empty is-error">{detailError}</div>}
         <section className="mp2-doc-block wide">
           <span className="mp2-doc-label">SMALL GOALS</span>
           <h3>小目标</h3>
-          <div className="mp2-doc-list">
-            {profile.phases.map((phase: any) => (
+          <MarkdownValue value={workSmallGoals} fallback={profile.phases.map((phase: any) => (
               <span className="mp2-doc-row" key={phase.name}>
                 {phase.name}
                 <i className={`mp2-doc-state ${phase.state}`}>{statusText(phase.state)}</i>
               </span>
-            ))}
-          </div>
+            ))} />
         </section>
         <div className="mp2-doc-grid">
           <section className="mp2-doc-block">
-            <span className="mp2-doc-label">FLOW</span>
-            <h3>流程</h3>
-            <div className="mp2-doc-list">{profile.flow.map((text: string) => <span key={text}>{text}</span>)}</div>
+            <span className="mp2-doc-label">PROGRESS</span>
+            <h3>进展监控</h3>
+            <MarkdownValue value={workProgress} fallback={profile.flow.map((text: string) => <span key={text}>{text}</span>)} />
           </section>
           <section className="mp2-doc-block">
             <span className="mp2-doc-label">RISKS</span>
             <h3>风险阻塞</h3>
-            <div className="mp2-doc-list">{profile.risks.map((text: string) => <span key={text}>{text}</span>)}</div>
+            <MarkdownValue value={workRisks} fallback={profile.risks.map((text: string) => <span key={text}>{text}</span>)} />
           </section>
         </div>
+        <section className="mp2-doc-block wide">
+          <span className="mp2-doc-label">FLOWCHART</span>
+          <h3>流程图</h3>
+          {workFlowchart ? (
+            <pre className="mp2-doc-list">{stripMarkdownCodeFence(workFlowchart)}</pre>
+          ) : (
+            <MarkdownValue value="" fallback={profile.flow.map((text: string) => <span key={text}>{text}</span>)} />
+          )}
+        </section>
       </div>
     );
   }

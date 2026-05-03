@@ -120,6 +120,22 @@ describe('workspace board contract', () => {
     const taskFile = await readFile(join(workspaceRoot, result.item.file), 'utf8')
     expect(taskFile).toContain('work_dir: "E:/tx_AIProduct/desktop-companion"')
     expect(taskFile).not.toContain('E:/legacy-should-not-be-workdir')
+
+    const today = new Date().toISOString().slice(0, 10)
+    const sessionIndex = await readFile(join(workspaceRoot, 'sessions', 'INDEX.md'), 'utf8')
+    expect(sessionIndex).toContain('| s001 | work |  | t001 | 办公任务 |')
+    const sessionFile = await readFile(join(workspaceRoot, 'sessions', `${today}-work-${result.item.id}.md`), 'utf8')
+    expect(sessionFile).toContain('task_id: t001')
+
+    const updatedItems = await workspace.updateWorkspaceBoardItem('work', result.item.id, { status: 'done', aiState: 'ready' })
+    expect(updatedItems.find((item) => item.id === result.item.id)?.status).toBe('done')
+    expect(updatedItems.find((item) => item.id === result.item.id)?.aiState).toBe('ready')
+
+    const updatedTaskFile = await readFile(join(workspaceRoot, result.item.file), 'utf8')
+    expect(updatedTaskFile).toContain('status: done')
+    expect(updatedTaskFile).toContain('work_dir: "E:/tx_AIProduct/desktop-companion"')
+    const board = await readFile(join(workspaceRoot, 'tasks', 'BOARD.md'), 'utf8')
+    expect(board).toContain('| t001 | 办公任务 | done | 1 | ready |')
   })
 
   test('rolls back item files when session creation fails mid-transaction', async () => {

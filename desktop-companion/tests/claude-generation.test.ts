@@ -102,6 +102,17 @@ async function createLearningFixture(workspace: Awaited<ReturnType<typeof loadMo
   })
 }
 
+async function createWorkFixture(workspace: Awaited<ReturnType<typeof loadModules>>['workspace']) {
+  return workspace.createWorkspaceBoardItem({
+    kind: 'work',
+    title: '办公 P0',
+    status: 'doing',
+    priority: 1,
+    workDir: join(tempRoot, 'workdir'),
+    content: '交付一个可验证办公闭环'
+  })
+}
+
 async function patchGeneratedSections(itemId: string, pendingQuestion = '') {
   const itemFile = join(workspaceRoot, 'learning', `${itemId}.md`)
   const sessionFile = join(workspaceRoot, 'sessions', `${new Date().toISOString().slice(0, 10)}-study-${itemId}.md`)
@@ -136,6 +147,33 @@ async function patchSessionOnly(itemId: string) {
     session.replace('<Claude 基于 Context 生成短期推进步骤>', '- 只修改了 session'),
     'utf8'
   )
+}
+
+async function patchWorkGeneratedSections(taskId: string) {
+  const taskFile = join(workspaceRoot, 'tasks', `${taskId}.md`)
+  const sessionFile = join(workspaceRoot, 'sessions', `${new Date().toISOString().slice(0, 10)}-work-${taskId}.md`)
+  const task = await readFile(taskFile, 'utf8')
+  await writeFile(
+    taskFile,
+    task
+      .replace('- 待 Claude 生成', '- 明确工作目录中的可交付文件\n- 补齐办公详情阅读面板\n- 验证办公对话绑定 session')
+      .replace('确认任务范围', '打开任务详情并继续办公对话')
+      .replace('- [ ] 待 Claude 生成', '- [ ] 读取当前任务详情\n- [ ] 推进 P0 执行闭环\n- [ ] 完成验证并标记 done')
+      .replace('Claude 待生成任务详情与阶段分析。', 'SDK 已生成办公任务摘要，包含任务详情、阶段分析、风险和下一步。'),
+    'utf8'
+  )
+  const session = await readFile(sessionFile, 'utf8')
+  await writeFile(
+    sessionFile,
+    session.replace('<Claude 基于 Context 生成短期推进步骤>', '- SDK 已生成办公执行步骤\n- 先阅读任务详情\n- 再推进当前阶段'),
+    'utf8'
+  )
+}
+
+async function patchWorkSessionOnly(taskId: string) {
+  const sessionFile = join(workspaceRoot, 'sessions', `${new Date().toISOString().slice(0, 10)}-work-${taskId}.md`)
+  const session = await readFile(sessionFile, 'utf8')
+  await writeFile(sessionFile, session.replace('<Claude 基于 Context 生成短期推进步骤>', '- 只修改了办公 session'), 'utf8')
 }
 
 async function patchReplyResult(itemId: string, pendingQuestion = '') {
@@ -260,6 +298,42 @@ describe('Claude SDK generation state loop', () => {
     const prompt = queryMock.mock.calls[0][0].prompt
     expect(prompt).toContain(join(workspaceRoot, 'learning', `${created.item.id}.md`))
     expect(prompt).toContain(join(workspaceRoot, 'sessions', `${new Date().toISOString().slice(0, 10)}-study-${created.item.id}.md`))
+  })
+
+  test('generates ready office task only when task detail, phase analysis, and session plan are replaced', async () => {
+    const { workspace, claude } = await loadModules()
+    const created = await createWorkFixture(workspace)
+    onQuery = async () => {
+      await patchWorkGeneratedSections(created.item.id)
+      return [{ type: 'result', subtype: 'success', result: 'ok', session_id: 'sdk-work-ready' }]
+    }
+
+    const result = await claude.generateWorkspaceBoardItem({ kind: 'work', id: created.item.id })
+
+    expect(result.status).toBe('ready')
+    expect(result.sdkSessionId).toBe('sdk-work-ready')
+    expect(result.items.find((item) => item.id === created.item.id)?.aiState).toBe('ready')
+    const prompt = queryMock.mock.calls[0][0].prompt
+    expect(prompt).toContain(join(workspaceRoot, 'tasks', `${created.item.id}.md`))
+    expect(prompt).toContain(join(workspaceRoot, 'sessions', `${new Date().toISOString().slice(0, 10)}-work-${created.item.id}.md`))
+    expect(prompt).toContain(join(tempRoot, 'workdir'))
+    expect(prompt).toContain('不得修改 frontmatter')
+    expect(prompt).toContain('只更新任务详情文件的 "## 任务详情"、"## 阶段分析"、"## AI Summary"')
+  })
+
+  test('marks office generation error when SDK only changes session', async () => {
+    const { workspace, claude } = await loadModules()
+    const created = await createWorkFixture(workspace)
+    onQuery = async () => {
+      await patchWorkSessionOnly(created.item.id)
+      return [{ type: 'result', subtype: 'success', result: 'ok', session_id: 'sdk-work-session-only' }]
+    }
+
+    const result = await claude.generateWorkspaceBoardItem({ kind: 'work', id: created.item.id })
+
+    expect(result.status).toBe('error')
+    expect(result.error).toContain('required sections')
+    expect(result.items.find((item) => item.id === created.item.id)?.aiState).toBe('error')
   })
 
   test('does not leave board item generating when SDK rejects model', async () => {

@@ -490,6 +490,8 @@ function buildFirstGenerationPrompt(
   context: Awaited<ReturnType<typeof readWorkspaceBoardGenerationContext>>,
   settings: Awaited<ReturnType<typeof readWorkspaceSettings>>
 ): string {
+  if (context.item.kind === 'work') return buildWorkFirstGenerationPrompt(context, settings)
+
   const mode = context.item.kind === 'learning' ? '学习项' : '办公任务'
   const workspaceRoot = getDefaultWorkspaceRoot()
   const itemFile = join(workspaceRoot, context.item.file)
@@ -528,6 +530,49 @@ ${context.sessionMarkdown}
 - 只有缺少用户决策导致无法继续时，才在 session 的 "## Pending Question" 中写入 active 问题。
 - 如信息足够，请保持 Pending Question 为空。
 - 不要修改 board 表的 ai_state；Atlas 会根据文件状态更新。
+- 完成后只回复一句 "DONE"。
+`
+}
+
+function buildWorkFirstGenerationPrompt(
+  context: Awaited<ReturnType<typeof readWorkspaceBoardGenerationContext>>,
+  settings: Awaited<ReturnType<typeof readWorkspaceSettings>>
+): string {
+  const workspaceRoot = getDefaultWorkspaceRoot()
+  const itemFile = join(workspaceRoot, context.item.file)
+  const sessionFile = join(workspaceRoot, context.session.file)
+  return `你是 Atlas 桌面助手，正在处理办公任务的首轮生成。
+
+用户偏好：
+- 对话风格：${settings.chatStyle}
+- 输出语言：${settings.outputLanguage}
+
+生成上下文：
+- trigger=create
+- board_id=${context.item.id}
+- title=${context.item.title}
+- work_dir=${context.item.workDir || '未绑定'}
+- session=${context.session.id} ${sessionFile}
+
+必须修改这些 workspace Markdown 文件：
+- ${itemFile}
+- ${sessionFile}
+
+当前任务详情文件：
+${context.detailMarkdown}
+
+当前 session 文件：
+${context.sessionMarkdown}
+
+执行约束：
+- 不要联网，不要打开外部 URL；只根据当前任务目标、工作目录和上下文生成一个可执行首版计划。
+- 当前两个文件的内容已经完整提供，不要先调用 Read；直接使用 MultiEdit/Edit/Write 修改目标文件。
+- 只更新任务详情文件的 "## 任务详情"、"## 阶段分析"、"## AI Summary"，以及当前 session 的 "## Plan" / "## Timeline"。
+- 不得修改 frontmatter，包括 status、priority、work_dir、created_at、updated_at、latest_active_session_id 等 app 维护字段。
+- 不要修改 tasks/BOARD.md，不要修改 board 表的 ai_state；Atlas 会根据文件状态更新。
+- "## 任务详情" 必须包含 Goal、要实现的功能、Next Action。
+- "## 阶段分析" 必须包含小目标、进展监控、风险与阻塞。
+- session 的 "## Plan" 必须替换 placeholder，写出 2-5 条短期执行步骤。
 - 完成后只回复一句 "DONE"。
 `
 }
