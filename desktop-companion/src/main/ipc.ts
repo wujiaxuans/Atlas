@@ -16,9 +16,11 @@ import {
   setWindowPosition,
   type OverlayWindowKind
 } from './window-manager'
-import { generateWorkspaceBoardItem, replyPendingQuestion, sendClaudeChat, validateClaudeConfig } from './claude'
+import { ensureLearningQuiz, generateWorkspaceBoardItem, replyPendingQuestion, sendClaudeChat, validateClaudeConfig } from './claude'
 import {
   isWorkspaceBoardKind,
+  normalizeCreateLearningQuizCardInput,
+  normalizeEnsureLearningQuizInput,
   normalizeBoardGenerationInput,
   normalizeBoardCreateInput,
   normalizeBoardUpdateInput,
@@ -26,6 +28,7 @@ import {
   normalizePathKind,
   normalizePathList,
   normalizeReplyPendingQuestionInput,
+  normalizeSaveLearningQuizAttemptInput,
   normalizeSessionLookupInput,
   normalizeSettingsInput
 } from './ipc-guards'
@@ -33,6 +36,7 @@ import {
   addWorkspacePathEntries,
   addWorkspacePaths,
   createDailySession,
+  createLearningQuizCard,
   createWorkspaceBoardItem,
   detectClaudeConfig,
   listDailySessions,
@@ -46,6 +50,7 @@ import {
   readWorkspaceSettings,
   saveFileOrganizeRules,
   saveWorkspaceSettings,
+  saveLearningQuizAttempt,
   updateWorkspaceBoardItem
 } from './workspace'
 
@@ -86,6 +91,9 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('workspace:generate-board-item', (_e, input) => generateWorkspaceBoardItem(normalizeBoardGenerationInput(input)))
   ipcMain.handle('workspace:retry-board-generation', (_e, input) => generateWorkspaceBoardItem(normalizeBoardGenerationInput(input)))
   ipcMain.handle('workspace:reply-pending-question', (_e, input) => replyPendingQuestion(normalizeReplyPendingQuestionInput(input)))
+  ipcMain.handle('workspace:ensure-learning-quiz', (_e, input) => ensureLearningQuiz(normalizeEnsureLearningQuizInput(input)))
+  ipcMain.handle('workspace:save-learning-quiz-attempt', (_e, input) => saveLearningQuizAttempt(normalizeSaveLearningQuizAttemptInput(input)))
+  ipcMain.handle('workspace:create-learning-quiz-card', (_e, input) => createLearningQuizCard(normalizeCreateLearningQuizCardInput(input)))
   ipcMain.handle('workspace:read-board-item-detail', (_e, input) => {
     const request = normalizeBoardGenerationInput(input)
     return readWorkspaceBoardItemDetail(request.kind, request.id)

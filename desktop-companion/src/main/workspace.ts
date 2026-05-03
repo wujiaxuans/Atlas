@@ -12,6 +12,15 @@ import {
   type TimelineMessage,
   type WorkspacePendingQuestion
 } from './session-timeline'
+import {
+  nextLearningQuizCardId,
+  normalizeLevel,
+  parseLearningQuizCards,
+  writeLearningQuizAttempt,
+  writeLearningQuizCards,
+  type LearningQuizCard,
+  type LearningQuizLevel
+} from './quiz'
 
 const APP_WORKSPACE_ROOT = resolve(process.env.ATLAS_WORKSPACE_ROOT || join(app.getAppPath(), '..'))
 const FALLBACK_WORKSPACE_ROOT = join(APP_WORKSPACE_ROOT, 'default-workspace')
@@ -76,6 +85,34 @@ export interface WorkspaceBoardItemDetail {
   item: WorkspaceBoardItem
   detailMarkdown: string
   sessionMarkdown: string
+}
+
+export interface CreateLearningQuizCardInput {
+  kind: 'learning'
+  id: string
+  question: string
+  answer: string
+  source?: string
+}
+
+export interface CreateLearningQuizCardResult {
+  ok: boolean
+  card: LearningQuizCard
+  cards: LearningQuizCard[]
+}
+
+export interface SaveLearningQuizAttemptInput {
+  kind: 'learning'
+  id: string
+  cardId: string
+  level: LearningQuizLevel
+  userAnswer: string
+}
+
+export interface SaveLearningQuizAttemptResult {
+  ok: boolean
+  card?: LearningQuizCard
+  cards: LearningQuizCard[]
 }
 
 interface BoardItemCommonInput {
@@ -363,6 +400,12 @@ async function readWorkspaceMarkdown(workspaceRelPath: string): Promise<string> 
   return readFile(join(getWorkspaceRoot(), workspaceRelPath), 'utf8')
 }
 
+async function writeWorkspaceMarkdown(workspaceRelPath: string, content: string): Promise<void> {
+  const path = join(getWorkspaceRoot(), workspaceRelPath)
+  await mkdir(dirname(path), { recursive: true })
+  await writeFile(path, content, 'utf8')
+}
+
 async function readFrontmatterValue(workspaceRelPath: string, key: string): Promise<string> {
   try {
     const content = await readWorkspaceMarkdown(workspaceRelPath)
@@ -532,6 +575,61 @@ export async function readWorkspaceBoardItemDetail(
     item: context.item,
     detailMarkdown: context.detailMarkdown,
     sessionMarkdown: context.sessionMarkdown
+  }
+}
+
+export async function createLearningQuizCard(input: CreateLearningQuizCardInput): Promise<CreateLearningQuizCardResult> {
+  if (input.kind !== 'learning') throw new Error('Only learning quiz cards are supported')
+  const question = input.question.trim()
+  const answer = input.answer.trim()
+  if (!question) throw new Error('Quiz question is required')
+  if (!answer) throw new Error('Quiz answer is required')
+
+  const context = await readWorkspaceBoardGenerationContext('learning', input.id)
+  const cards = parseLearningQuizCards(context.detailMarkdown, context.sessionMarkdown)
+  const card: LearningQuizCard = {
+    id: nextLearningQuizCardId(cards),
+    question,
+    answer,
+    source: input.source?.trim() || '手动新增',
+    createdAt: new Date().toISOString(),
+    level: 'unknown',
+    userAnswer: ''
+  }
+  const nextCards = [...cards, card]
+  await writeWorkspaceMarkdown(context.item.file, writeLearningQuizCards(context.detailMarkdown, nextCards))
+  return { ok: true, card, cards: nextCards }
+}
+
+export async function saveLearningQuizAttempt(input: SaveLearningQuizAttemptInput): Promise<SaveLearningQuizAttemptResult> {
+  if (input.kind !== 'learning') throw new Error('Only learning quiz attempts are supported')
+  const context = await readWorkspaceBoardGenerationContext('learning', input.id)
+  const level = normalizeLevel(input.level)
+  const answeredAt = new Date().toISOString()
+  const sessionMarkdown = writeLearningQuizAttempt(context.sessionMarkdown, {
+    cardId: input.cardId.trim(),
+    level,
+    userAnswer: input.userAnswer.trim(),
+    answeredAt
+  })
+  await writeWorkspaceMarkdown(context.session.file, sessionMarkdown)
+  await touchSessionRow({
+    id: context.session.id,
+    mode: context.session.mode,
+    item_id: context.session.itemId || '',
+    task_id: context.session.taskId || '',
+    title: context.session.title,
+    parent_status: '',
+    started_at: '',
+    updated_at: context.session.updatedAt,
+    file: context.session.file
+  }, answeredAt)
+
+  const cards = parseLearningQuizCards(context.detailMarkdown, sessionMarkdown)
+  return {
+    ok: true,
+    card: cards.find((card) => card.id === input.cardId),
+    cards
   }
 }
 

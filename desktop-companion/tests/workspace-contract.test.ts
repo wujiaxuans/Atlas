@@ -223,4 +223,52 @@ describe('workspace board contract', () => {
     expect(templateBoard).not.toContain('| l001 |')
     expect(workspace.getDefaultWorkspaceRoot()).toBe(join(userDataRoot, 'workspace'))
   })
+
+  test('creates learning quiz cards in item markdown', async () => {
+    const workspace = await loadWorkspace()
+    const created = await workspace.createWorkspaceBoardItem({
+      kind: 'learning',
+      title: '真实闪卡',
+      status: 'todo',
+      priority: 2
+    })
+
+    const result = await workspace.createLearningQuizCard({
+      kind: 'learning',
+      id: created.item.id,
+      question: '什么是持久化闪卡？',
+      answer: '写入学习项 Markdown 的 Quiz 表。',
+      source: '手动新增'
+    })
+
+    expect(result.cards).toHaveLength(1)
+    expect(result.cards[0]).toMatchObject({ id: 'q001', question: '什么是持久化闪卡？', level: 'unknown' })
+    const itemFile = await readFile(join(workspaceRoot, created.item.file), 'utf8')
+    expect(itemFile).toContain('## Quiz')
+    expect(itemFile).toContain('| q001 | 什么是持久化闪卡？ | 写入学习项 Markdown 的 Quiz 表。 | 手动新增 |')
+  })
+
+  test('saves learning quiz attempts in active session markdown', async () => {
+    const workspace = await loadWorkspace()
+    const created = await workspace.createWorkspaceBoardItem({
+      kind: 'learning',
+      title: '练习记录',
+      status: 'todo',
+      priority: 2
+    })
+
+    const result = await workspace.saveLearningQuizAttempt({
+      kind: 'learning',
+      id: created.item.id,
+      cardId: 'q001',
+      level: 'known',
+      userAnswer: '我的回答'
+    })
+
+    expect(result.ok).toBe(true)
+    const sessionFile = join(workspaceRoot, 'sessions', `${new Date().toISOString().slice(0, 10)}-study-${created.item.id}.md`)
+    const session = await readFile(sessionFile, 'utf8')
+    expect(session).toContain('| card_id | level | user_answer | answered_at |')
+    expect(session).toContain('| q001 | known | 我的回答 |')
+  })
 })

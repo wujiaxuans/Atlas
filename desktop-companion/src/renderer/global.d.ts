@@ -80,6 +80,39 @@ declare global {
     sdkSessionId?: string
   }
 
+  type LearningQuizLevel = 'unknown' | 'learning' | 'known'
+
+  interface LearningQuizCard {
+    id: string
+    question: string
+    answer: string
+    source: string
+    createdAt: string
+    level: LearningQuizLevel
+    userAnswer: string
+    answeredAt?: string
+  }
+
+  interface EnsureLearningQuizResult {
+    ok: boolean
+    generated: boolean
+    cards: LearningQuizCard[]
+    error?: string
+    sdkSessionId?: string
+  }
+
+  interface SaveLearningQuizAttemptResult {
+    ok: boolean
+    card?: LearningQuizCard
+    cards: LearningQuizCard[]
+  }
+
+  interface CreateLearningQuizCardResult {
+    ok: boolean
+    card: LearningQuizCard
+    cards: LearningQuizCard[]
+  }
+
   interface WorkspaceBoardItemDetail {
     item: WorkspaceBoardItem
     detailMarkdown: string
@@ -188,6 +221,9 @@ declare global {
       generateWorkspaceBoardItem: (input: { kind: WorkspaceBoardKind; id: string }) => Promise<WorkspaceBoardGenerationResult>
       retryWorkspaceBoardGeneration: (input: { kind: WorkspaceBoardKind; id: string }) => Promise<WorkspaceBoardGenerationResult>
       replyPendingQuestion: (input: ReplyPendingQuestionInput) => Promise<ReplyPendingQuestionResult>
+      ensureLearningQuiz: (input: { kind: 'learning'; id: string }) => Promise<EnsureLearningQuizResult>
+      saveLearningQuizAttempt: (input: { kind: 'learning'; id: string; cardId: string; level: LearningQuizLevel; userAnswer: string }) => Promise<SaveLearningQuizAttemptResult>
+      createLearningQuizCard: (input: { kind: 'learning'; id: string; question: string; answer: string; source?: string }) => Promise<CreateLearningQuizCardResult>
       readWorkspaceBoardItemDetail: (input: { kind: WorkspaceBoardKind; id: string }) => Promise<WorkspaceBoardItemDetail>
       updateWorkspaceBoardItem: (kind: WorkspaceBoardKind, id: string, patch: Partial<Pick<WorkspaceBoardItem, 'status' | 'priority' | 'aiState'>>) => Promise<WorkspaceBoardItem[]>
       listDailySessions: () => Promise<WorkspaceSession[]>

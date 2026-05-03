@@ -1,5 +1,6 @@
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import { join } from 'path'
+import { parseLearningQuizCards, type LearningQuizCard } from './quiz'
 import { parsePendingQuestion } from './session-timeline'
 import {
   appendActiveSessionTurn,
@@ -64,6 +65,19 @@ export interface ReplyPendingQuestionResult {
   sdkSessionId?: string
 }
 
+export interface EnsureLearningQuizInput {
+  kind: 'learning'
+  id: string
+}
+
+export interface EnsureLearningQuizResult {
+  ok: boolean
+  generated: boolean
+  cards: LearningQuizCard[]
+  error?: string
+  sdkSessionId?: string
+}
+
 export interface ClaudeConfigValidationResult {
   ok: boolean
   resolvedPath?: string
@@ -78,6 +92,8 @@ interface ClaudeSDKRunResult {
 }
 
 type ClaudeAgentSDK = typeof import('@anthropic-ai/claude-agent-sdk')
+
+const learningQuizEnsureLocks = new Map<string, Promise<EnsureLearningQuizResult>>()
 
 export async function generateWorkspaceBoardItem(
   input: GenerateWorkspaceBoardItemInput
@@ -153,6 +169,52 @@ export async function replyPendingQuestion(input: ReplyPendingQuestionInput): Pr
       ok: false,
       status: 'needs_reply',
       items: await preserveNeedsReply(input.id),
+      error: error instanceof Error ? error.message : String(error)
+    }
+  }
+}
+
+export async function ensureLearningQuiz(input: EnsureLearningQuizInput): Promise<EnsureLearningQuizResult> {
+  const lockKey = input.id
+  const running = learningQuizEnsureLocks.get(lockKey)
+  if (running) return running
+
+  const promise = ensureLearningQuizUnlocked(input).finally(() => {
+    if (learningQuizEnsureLocks.get(lockKey) === promise) learningQuizEnsureLocks.delete(lockKey)
+  })
+  learningQuizEnsureLocks.set(lockKey, promise)
+  return promise
+}
+
+async function ensureLearningQuizUnlocked(input: EnsureLearningQuizInput): Promise<EnsureLearningQuizResult> {
+  try {
+    const before = await readWorkspaceBoardGenerationContext('learning', input.id)
+    const existing = parseLearningQuizCards(before.detailMarkdown, before.sessionMarkdown)
+    if (existing.length > 0) return { ok: true, generated: false, cards: existing }
+    if (before.item.aiState !== 'ready') {
+      return { ok: false, generated: false, cards: [], error: 'Learning item is not ready for quiz generation' }
+    }
+
+    const settings = await readWorkspaceSettings()
+    const sdk = await runClaudeSDKQuery(buildLearningQuizPrompt(before, settings), settings, 300000, 8)
+    const after = await readWorkspaceBoardGenerationContext('learning', input.id)
+    const cards = parseLearningQuizCards(after.detailMarkdown, after.sessionMarkdown)
+    if (cards.length < 5) {
+      return {
+        ok: false,
+        generated: true,
+        cards: [],
+        error: 'Claude SDK returned but did not write valid quiz cards',
+        sdkSessionId: sdk.sdkSessionId
+      }
+    }
+
+    return { ok: true, generated: true, cards, sdkSessionId: sdk.sdkSessionId }
+  } catch (error) {
+    return {
+      ok: false,
+      generated: false,
+      cards: [],
       error: error instanceof Error ? error.message : String(error)
     }
   }
@@ -442,6 +504,44 @@ ${context.sessionMarkdown}
 - 如果还需要用户继续决策，请在 session 的 "## Pending Question" 中写入新的 active 问题和可选 options。
 - 如果不再需要用户回复，请清空或标记 Pending Question 为 resolved/inactive。
 - 不要修改 board 表的 ai_state；Atlas 会根据文件状态更新。
+- 完成后只回复一句 "DONE"。
+`
+}
+
+function buildLearningQuizPrompt(
+  context: Awaited<ReturnType<typeof readWorkspaceBoardGenerationContext>>,
+  settings: Awaited<ReturnType<typeof readWorkspaceSettings>>
+): string {
+  const workspaceRoot = getDefaultWorkspaceRoot()
+  const itemFile = join(workspaceRoot, context.item.file)
+  return `你是 Atlas 桌面助手，正在为 ready 学习项按需生成 Quiz 闪卡。
+
+用户偏好：
+- 对话风格：${settings.chatStyle}
+- 输出语言：${settings.outputLanguage}
+- 学习偏好：${settings.learningPreference || '未设置'}
+
+生成上下文：
+- trigger=ensure_learning_quiz
+- board_id=${context.item.id}
+- title=${context.item.title}
+
+只能修改这个 Markdown 文件的顶层 "## Quiz" 区域：
+- ${itemFile}
+
+当前学习项文件：
+${context.detailMarkdown}
+
+当前 session 文件只读参考：
+${context.sessionMarkdown}
+
+执行约束：
+- 不要联网，不要打开外部 URL。
+- 当前文件内容已经完整提供，不要先调用 Read；直接使用 MultiEdit/Edit/Write 修改目标文件。
+- 只写入顶层 "## Quiz"，不要修改 board 表、frontmatter、学习详情、学习计划或 session。
+- "## Quiz" 必须是 Markdown 表，表头必须为：id | question | answer | source | created_at。
+- 生成 5-7 张卡，id 从 q001 开始递增；question 和 answer 必须非空。
+- source 写明来自学习详情、学习计划或 session 摘要。
 - 完成后只回复一句 "DONE"。
 `
 }

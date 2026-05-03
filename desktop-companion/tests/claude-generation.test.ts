@@ -124,6 +124,22 @@ async function patchReplyResult(itemId: string, pendingQuestion = '') {
   )
 }
 
+async function patchQuizCards(itemId: string) {
+  const itemFile = join(workspaceRoot, 'learning', `${itemId}.md`)
+  const item = await readFile(itemFile, 'utf8')
+  const quizTable = `## Quiz
+
+| id | question | answer | source | created_at |
+|---|---|---|---|---|
+| q001 | 什么是 Claude Code 的项目记忆？ | 项目记忆是写入 CLAUDE.md 的长期上下文。 | 学习详情 | 2026-05-03T10:00:00.000Z |
+| q002 | hooks 适合解决什么问题？ | hooks 适合把工具调用前后的检查自动化。 | 学习计划 | 2026-05-03T10:00:00.000Z |
+| q003 | MCP 的核心作用是什么？ | MCP 把外部工具和数据源接入 Claude。 | 学习计划 | 2026-05-03T10:00:00.000Z |
+| q004 | 为什么要限制权限？ | 权限限制能降低误写文件和越权操作风险。 | 学习详情 | 2026-05-03T10:00:00.000Z |
+| q005 | slash command 的价值是什么？ | slash command 将重复工作流封装成可复用入口。 | 学习计划 | 2026-05-03T10:00:00.000Z |
+`
+  await writeFile(itemFile, `${item.trimEnd()}\n\n${quizTable}`, 'utf8')
+}
+
 describe('Claude SDK generation state loop', () => {
   test('marks board item ready when SDK modifies target markdown without active pending question', async () => {
     const { workspace, claude } = await loadModules()
@@ -240,6 +256,7 @@ describe('Claude SDK generation state loop', () => {
 
     const result = await claude.sendClaudeChat({ kind: 'daily', message: 'ping' })
 
+    expect(result.error).toBeUndefined()
     expect(result.ok).toBe(true)
     expect(result.text).toBe('OK')
   })
@@ -256,6 +273,7 @@ describe('Claude SDK generation state loop', () => {
 
     const result = await claude.replyPendingQuestion({ kind: 'learning', id: created.item.id, message: '先学配置' })
 
+    expect(result.error).toBeUndefined()
     expect(result.ok).toBe(true)
     expect(result.status).toBe('ready')
     expect(result.sdkSessionId).toBe('sdk-reply-ready')
@@ -292,5 +310,77 @@ describe('Claude SDK generation state loop', () => {
     expect(result.status).toBe('needs_reply')
     expect(result.error).toContain('did not modify')
     expect(result.items.find((item) => item.id === created.item.id)?.aiState).toBe('needs_reply')
+  })
+
+  test('ensure learning quiz triggers SDK when ready item has no cards', async () => {
+    const { workspace, claude } = await loadModules()
+    const created = await createLearningFixture(workspace)
+    await patchGeneratedSections(created.item.id)
+    await workspace.updateWorkspaceBoardItem('learning', created.item.id, { aiState: 'ready' })
+    onQuery = async () => {
+      await patchQuizCards(created.item.id)
+      return [{ type: 'result', subtype: 'success', result: 'ok', session_id: 'sdk-quiz-cards' }]
+    }
+
+    const result = await claude.ensureLearningQuiz({ kind: 'learning', id: created.item.id })
+
+    expect(result.ok).toBe(true)
+    expect(result.generated).toBe(true)
+    expect(result.sdkSessionId).toBe('sdk-quiz-cards')
+    expect(result.cards).toHaveLength(5)
+    expect(result.cards[0]).toMatchObject({ id: 'q001', level: 'unknown' })
+    expect(queryMock).toHaveBeenCalledOnce()
+  })
+
+  test('ensure learning quiz shares one SDK generation across concurrent calls', async () => {
+    const { workspace, claude } = await loadModules()
+    const created = await createLearningFixture(workspace)
+    await patchGeneratedSections(created.item.id)
+    await workspace.updateWorkspaceBoardItem('learning', created.item.id, { aiState: 'ready' })
+    onQuery = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      await patchQuizCards(created.item.id)
+      return [{ type: 'result', subtype: 'success', result: 'ok', session_id: 'sdk-quiz-shared' }]
+    }
+
+    const [first, second] = await Promise.all([
+      claude.ensureLearningQuiz({ kind: 'learning', id: created.item.id }),
+      claude.ensureLearningQuiz({ kind: 'learning', id: created.item.id })
+    ])
+
+    expect(first.ok).toBe(true)
+    expect(second.ok).toBe(true)
+    expect(first.cards).toHaveLength(5)
+    expect(second.cards).toHaveLength(5)
+    expect(queryMock).toHaveBeenCalledOnce()
+  })
+
+  test('ensure learning quiz reuses existing cards without SDK', async () => {
+    const { workspace, claude } = await loadModules()
+    const created = await createLearningFixture(workspace)
+    await patchGeneratedSections(created.item.id)
+    await patchQuizCards(created.item.id)
+    await workspace.updateWorkspaceBoardItem('learning', created.item.id, { aiState: 'ready' })
+
+    const result = await claude.ensureLearningQuiz({ kind: 'learning', id: created.item.id })
+
+    expect(result.ok).toBe(true)
+    expect(result.generated).toBe(false)
+    expect(result.cards).toHaveLength(5)
+    expect(queryMock).not.toHaveBeenCalled()
+  })
+
+  test('ensure learning quiz returns error when SDK does not write cards', async () => {
+    const { workspace, claude } = await loadModules()
+    const created = await createLearningFixture(workspace)
+    await patchGeneratedSections(created.item.id)
+    await workspace.updateWorkspaceBoardItem('learning', created.item.id, { aiState: 'ready' })
+    onQuery = () => [{ type: 'result', subtype: 'success', result: 'I made cards', session_id: 'sdk-quiz-noop' }]
+
+    const result = await claude.ensureLearningQuiz({ kind: 'learning', id: created.item.id })
+
+    expect(result.ok).toBe(false)
+    expect(result.error).toContain('did not write valid quiz cards')
+    expect(result.cards).toEqual([])
   })
 })

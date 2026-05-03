@@ -114,36 +114,6 @@ function learningProfile(item: any) {
   };
 }
 
-function flashcardsForItem(item: any) {
-  const title = item?.title || '当前学习项';
-  return [
-    {
-      id: `${item?.id || 'item'}-f1`,
-      level: 'learning',
-      question: `${title} 里最核心的概念是什么？`,
-      userAnswer: '',
-      correctAnswer: '先用自己的话说出定义，再补一个能落到当前项目里的例子。',
-      source: '学习详情 / 学习目标',
-    },
-    {
-      id: `${item?.id || 'item'}-f2`,
-      level: 'unknown',
-      question: '如果只记一个易错点，你会记什么？',
-      userAnswer: '',
-      correctAnswer: '把概念边界和常见误用分开记录，避免只背结论不理解使用条件。',
-      source: '学习计划 / 闪卡范围',
-    },
-    {
-      id: `${item?.id || 'item'}-f3`,
-      level: 'known',
-      question: '学完这一节后，怎么判断自己真的掌握了？',
-      userAnswer: '',
-      correctAnswer: '能独立复述、能完成一个最小练习，并能指出至少一个真实场景中的限制。',
-      source: '复盘重点',
-    },
-  ];
-}
-
 const flashLevelMeta: Record<string, { label: string; short: string }> = {
   all: { label: '全部', short: 'ALL' },
   known: { label: '熟练', short: 'OK' },
@@ -1359,17 +1329,52 @@ function ChatPane({ kind, item, onBoardItems }: any) {
   );
 }
 
-function FlashcardQuiz({ item, profile }: any) {
-  const [cards, setCards] = useState(() => flashcardsForItem(item));
+function FlashcardQuiz({ item }: any) {
+  const [cards, setCards] = useState<LearningQuizCard[]>([]);
   const [filter, setFilter] = useState('all');
   const [index, setIndex] = useState(0);
   const [showAnswer, setShowAnswer] = useState(false);
   const [draftAnswer, setDraftAnswer] = useState('');
   const [creating, setCreating] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [newQuestion, setNewQuestion] = useState('');
   const [newAnswer, setNewAnswer] = useState('');
+  const [newSource, setNewSource] = useState('');
   const filtered = filter === 'all' ? cards : cards.filter((card) => card.level === filter);
   const activeIndex = filtered.length ? clamp(index, 0, filtered.length - 1) : 0;
   const card = filtered[activeIndex];
+
+  async function loadCards() {
+    if (!item?.id || item.ai !== 'ready') return;
+    if (!window.electron) {
+      setError('当前环境不能访问 Workspace Quiz 服务');
+      return;
+    }
+    setLoading(true);
+    setError('');
+    try {
+      const result = await window.electron.ensureLearningQuiz({ kind: 'learning', id: item.id });
+      setCards(result.cards || []);
+      if (!result.ok) setError(result.error || '加载闪卡失败');
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : '加载闪卡失败');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    setCards([]);
+    setFilter('all');
+    setIndex(0);
+    setShowAnswer(false);
+    setDraftAnswer('');
+    setCreating(false);
+    setError('');
+    void loadCards();
+  }, [item?.id, item?.ai]);
 
   function move(delta: number) {
     if (!filtered.length) return;
@@ -1378,32 +1383,60 @@ function FlashcardQuiz({ item, profile }: any) {
     setDraftAnswer('');
   }
 
-  function mark(level: string) {
-    if (!card) return;
-    setCards((list) => list.map((itemCard) => (
-      itemCard.id === card.id ? { ...itemCard, level, userAnswer: draftAnswer || itemCard.userAnswer } : itemCard
-    )));
+  async function mark(level: LearningQuizLevel) {
+    if (!card || !item?.id || saving) return;
+    setSaving(true);
+    setError('');
+    try {
+      const result = await window.electron.saveLearningQuizAttempt({
+        kind: 'learning',
+        id: item.id,
+        cardId: card.id,
+        level,
+        userAnswer: draftAnswer.trim() || card.userAnswer || ''
+      });
+      setCards(result.cards || []);
+      if (!result.ok) setError('保存练习记录失败');
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : '保存练习记录失败');
+    } finally {
+      setSaving(false);
+    }
   }
 
-  function createCard() {
-    const nextQuestion = `请解释「${profile.flashScope[0]}」和当前学习目标的关系。`;
-    setCards((list) => [
-      ...list,
-      {
-        id: `${item?.id || 'item'}-f-${Date.now()}`,
-        level: 'unknown',
-        question: nextQuestion,
-        userAnswer: newAnswer.trim(),
-        correctAnswer: '前端模拟：后续由 Claude 基于学习内容、进度和对话生成标准答案并写入 Flashcards 段。',
-        source: 'Claude generated / pending persistence',
-      },
-    ]);
-    setCreating(false);
-    setNewAnswer('');
-    setFilter('all');
-    setIndex(cards.length);
-    setShowAnswer(false);
-    setDraftAnswer('');
+  async function createCard() {
+    if (!item?.id || !newQuestion.trim() || !newAnswer.trim()) return;
+    setSaving(true);
+    setError('');
+    try {
+      const result = await window.electron.createLearningQuizCard({
+        kind: 'learning',
+        id: item.id,
+        question: newQuestion.trim(),
+        answer: newAnswer.trim(),
+        source: newSource.trim()
+      });
+      setCards(result.cards || []);
+      setCreating(false);
+      setNewQuestion('');
+      setNewAnswer('');
+      setNewSource('');
+      setFilter('all');
+      setIndex(Math.max(0, (result.cards || []).length - 1));
+      setShowAnswer(false);
+      setDraftAnswer('');
+    } catch (createError) {
+      setError(createError instanceof Error ? createError.message : '创建闪卡失败');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function statusMessage() {
+    if (item?.ai === 'generating') return '学习内容仍在生成中，Quiz 会在 ready 后按需生成。';
+    if (item?.ai === 'needs_reply') return '请先回复 Claude 的追问，再生成 Quiz。';
+    if (item?.ai === 'error') return '学习项生成失败，修复后才能生成 Quiz。';
+    return '当前学习项尚未 ready，不能生成 Quiz。';
   }
 
   return (
@@ -1415,7 +1448,7 @@ function FlashcardQuiz({ item, profile }: any) {
         </div>
         <div className="mp2-flash-actions">
           {Object.keys(flashLevelMeta).map((level) => (
-            <button key={level} className={filter === level ? 'active' : ''} onClick={() => { setFilter(level); setIndex(0); setShowAnswer(false); }}>
+            <button key={level} aria-label={`筛选${flashLevelMeta[level].label}`} className={filter === level ? 'active' : ''} onClick={() => { setFilter(level); setIndex(0); setShowAnswer(false); }}>
               {flashLevelMeta[level].label}
             </button>
           ))}
@@ -1425,6 +1458,23 @@ function FlashcardQuiz({ item, profile }: any) {
         </div>
       </div>
 
+      {item?.ai !== 'ready' ? (
+        <section className="mp2-flash-empty">
+          <h3>Quiz 暂不可用</h3>
+          <p>{statusMessage()}</p>
+        </section>
+      ) : loading ? (
+        <section className="mp2-flash-empty">
+          <h3>正在加载闪卡</h3>
+          <p>Atlas 会读取学习项 Markdown；如果题库为空，会让 Claude 写入 Quiz 段。</p>
+        </section>
+      ) : error ? (
+        <section className="mp2-flash-empty is-error">
+          <h3>Quiz 加载失败</h3>
+          <p>{error}</p>
+          <button onClick={() => void loadCards()}>重试</button>
+        </section>
+      ) : (
       <div className="mp2-flash-stage">
         <button className="mp2-flash-nav" onClick={() => move(-1)} disabled={!filtered.length} title="上一张">
           <ChevronLeft size={18} />
@@ -1440,7 +1490,7 @@ function FlashcardQuiz({ item, profile }: any) {
             {showAnswer ? (
               <div className="mp2-flash-answer">
                 <span>正确答案</span>
-                <p>{card.correctAnswer}</p>
+                <p>{card.answer}</p>
                 <em>{card.source}</em>
               </div>
             ) : (
@@ -1455,7 +1505,7 @@ function FlashcardQuiz({ item, profile }: any) {
               <button onClick={() => setShowAnswer((value) => !value)}>{showAnswer ? '回到问题' : '查看答案'}</button>
               <div>
                 {(['unknown', 'learning', 'known'] as const).map((level) => (
-                  <button key={level} className={card.level === level ? 'active' : ''} onClick={() => mark(level)}>
+                  <button key={level} className={card.level === level ? 'active' : ''} disabled={saving} onClick={() => void mark(level)}>
                     {flashLevelMeta[level].label}
                   </button>
                 ))}
@@ -1473,22 +1523,34 @@ function FlashcardQuiz({ item, profile }: any) {
           <ChevronRight size={18} />
         </button>
       </div>
+      )}
 
-      {creating && (
+      {creating && item?.ai === 'ready' && (
         <div className="mp2-flash-create">
           <div>
-            <span className="mp2-doc-label">NEW CARD / FRONTEND MOCK</span>
-            <strong>Atlas 将追问：{profile.flashScope[0]} 和当前学习目标有什么关系？</strong>
+            <span className="mp2-doc-label">NEW CARD</span>
+            <strong>新增真实闪卡</strong>
           </div>
+          <textarea
+            value={newQuestion}
+            rows={2}
+            placeholder="问题"
+            onChange={(event) => setNewQuestion(event.target.value)}
+          />
           <textarea
             value={newAnswer}
             rows={3}
-            placeholder="先回答这个问题，创建后会成为一张新的闪卡。"
+            placeholder="标准答案"
             onChange={(event) => setNewAnswer(event.target.value)}
+          />
+          <input
+            value={newSource}
+            placeholder="来源"
+            onChange={(event) => setNewSource(event.target.value)}
           />
           <div>
             <button onClick={() => setCreating(false)}>取消</button>
-            <button className="primary" onClick={createCard} disabled={!newAnswer.trim()}>创建闪卡</button>
+            <button className="primary" onClick={() => void createCard()} disabled={saving || !newQuestion.trim() || !newAnswer.trim()}>创建闪卡</button>
           </div>
         </div>
       )}
@@ -1717,42 +1779,29 @@ function DocPane({ tab, kind, item }: any) {
     );
   }
 
-  const isQuiz = tab === 'Quiz';
   const isPlan = tab === '学习计划' || tab === '阶段分析';
 
   return (
     <div className="mp2-doc">
-      {isQuiz ? (
+      <section>
+        <h3>{tab}</h3>
+        <p>{kind === 'learn' ? '学习目标、预期掌握点、当前进度、Next Action 和 AI Summary 在这里集中展示。' : '任务目标、要实现的功能、Next Action、Notes 和 AI Summary 在这里集中展示。'}</p>
+      </section>
+      {isPlan && (
         <section>
-          <h3>Quiz · 第 1 组</h3>
-          <p>下面哪个概念最适合解释 bind group 与 pipeline layout 的关系？</p>
-          <button>A. shader 资源绑定的接口契约</button>
-          <button>B. 文件目录索引</button>
-          <button>C. 任务状态机</button>
+          <h3>{kind === 'learn' ? '章节计划' : '小目标 / 流程'}</h3>
+          <div className="mp2-steps">
+            <span>01 · 准备上下文</span>
+            <span>02 · 推进当前阶段</span>
+            <span>03 · 验证与复盘</span>
+          </div>
         </section>
-      ) : (
-        <>
-          <section>
-            <h3>{tab}</h3>
-            <p>{kind === 'learn' ? '学习目标、预期掌握点、当前进度、Next Action 和 AI Summary 在这里集中展示。' : '任务目标、要实现的功能、Next Action、Notes 和 AI Summary 在这里集中展示。'}</p>
-          </section>
-          {isPlan && (
-            <section>
-              <h3>{kind === 'learn' ? '章节计划' : '小目标 / 流程'}</h3>
-              <div className="mp2-steps">
-                <span>01 · 准备上下文</span>
-                <span>02 · 推进当前阶段</span>
-                <span>03 · 验证与复盘</span>
-              </div>
-            </section>
-          )}
-          {tab === '复盘' && (
-            <section>
-              <h3>复盘重点</h3>
-              <p>记录薄弱点、错题来源、下一次建议复盘日期和复盘轮次。</p>
-            </section>
-          )}
-        </>
+      )}
+      {tab === '复盘' && (
+        <section>
+          <h3>复盘重点</h3>
+          <p>记录薄弱点、错题来源、下一次建议复盘日期和复盘轮次。</p>
+        </section>
       )}
     </div>
   );

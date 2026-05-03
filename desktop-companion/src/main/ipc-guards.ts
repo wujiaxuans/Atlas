@@ -4,9 +4,11 @@ import type {
   WorkspaceBoardKind,
   WorkspacePathKind,
   WorkspaceSessionLookup,
-  WorkspaceSettings
+  WorkspaceSettings,
+  CreateLearningQuizCardInput,
+  SaveLearningQuizAttemptInput
 } from './workspace'
-import type { ClaudeChatInput, GenerateWorkspaceBoardItemInput, ReplyPendingQuestionInput } from './claude'
+import type { ClaudeChatInput, EnsureLearningQuizInput, GenerateWorkspaceBoardItemInput, ReplyPendingQuestionInput } from './claude'
 
 const boardKinds = new Set<WorkspaceBoardKind>(['learning', 'work'])
 const pathKinds = new Set<WorkspacePathKind>(['file', 'folder', 'both'])
@@ -14,6 +16,7 @@ const boardStatuses = new Set(['todo', 'doing'])
 const updateStatuses = new Set(['todo', 'doing', 'done'])
 const aiStates = new Set(['idle', 'generating', 'needs_reply', 'ready', 'error'])
 const claudeKinds = new Set<ClaudeChatInput['kind']>(['daily', 'learn', 'office'])
+const quizLevels = new Set(['unknown', 'learning', 'known'])
 
 function asRecord(input: unknown): Record<string, unknown> {
   if (typeof input !== 'object' || input === null || Array.isArray(input)) {
@@ -94,6 +97,43 @@ export function normalizeReplyPendingQuestionInput(input: unknown): ReplyPending
   const message = limitedString(data.message, 20000)
   if (!message) throw new Error('Reply message is required')
   return { kind: 'learning', id, message }
+}
+
+export function normalizeEnsureLearningQuizInput(input: unknown): EnsureLearningQuizInput {
+  const data = asRecord(input)
+  if (data.kind !== 'learning') throw new Error(`Unknown quiz kind: ${String(data.kind)}`)
+  const id = limitedString(data.id, 200)
+  if (!id) throw new Error('Board item id is required')
+  return { kind: 'learning', id }
+}
+
+export function normalizeCreateLearningQuizCardInput(input: unknown): CreateLearningQuizCardInput {
+  const data = asRecord(input)
+  if (data.kind !== 'learning') throw new Error(`Unknown quiz kind: ${String(data.kind)}`)
+  const id = limitedString(data.id, 200)
+  const question = limitedString(data.question, 2000)
+  const answer = limitedString(data.answer, 4000)
+  if (!id) throw new Error('Board item id is required')
+  if (!question) throw new Error('Quiz question is required')
+  if (!answer) throw new Error('Quiz answer is required')
+  return { kind: 'learning', id, question, answer, source: limitedString(data.source, 500) }
+}
+
+export function normalizeSaveLearningQuizAttemptInput(input: unknown): SaveLearningQuizAttemptInput {
+  const data = asRecord(input)
+  if (data.kind !== 'learning') throw new Error(`Unknown quiz kind: ${String(data.kind)}`)
+  const id = limitedString(data.id, 200)
+  const cardId = limitedString(data.cardId, 80)
+  const level = typeof data.level === 'string' && quizLevels.has(data.level) ? data.level : 'unknown'
+  if (!id) throw new Error('Board item id is required')
+  if (!cardId) throw new Error('Quiz card id is required')
+  return {
+    kind: 'learning',
+    id,
+    cardId,
+    level: level as SaveLearningQuizAttemptInput['level'],
+    userAnswer: limitedString(data.userAnswer, 4000)
+  }
 }
 
 export function normalizeBoardUpdateInput(input: unknown): UpdateWorkspaceBoardItemInput {
