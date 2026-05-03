@@ -63,6 +63,7 @@ export function MiniDock() {
   const [isHidden, setIsHidden] = useState(false)
   const [hiddenEdge, setHiddenEdge] = useState<'left' | 'right'>('right')
   const [dailyMessage, setDailyMessage] = useState('')
+  const [dailySession, setDailySession] = useState<WorkspaceSession | null>(null)
 
   useEffect(() => {
     if (isHidden) return
@@ -129,18 +130,28 @@ export function MiniDock() {
       // Quick session can still attach even if an older board row was already moved.
     }
 
-    attachQuickSession({
-      kind: card.kind,
-      title: card.title,
-      messages: [
-        {
-          role: 'assistant',
-          text: card.kind === 'learn'
-            ? `已接入学习项「${card.title}」，可以继续推进学习计划。`
-            : `已接入任务「${card.title}」，可以继续推进阶段分析。`
-        }
-      ]
-    })
+    const lookupKind = card.kind === 'learn' ? 'learn' : 'office'
+    try {
+      const timeline = await window.electron?.readSessionTimeline({ kind: lookupKind, parentId: card.id })
+      attachQuickSession({
+        kind: card.kind,
+        title: card.title,
+        parentId: card.id,
+        sessionId: timeline?.session?.id,
+        sessionFile: timeline?.session?.file,
+        itemSummary: timeline?.session?.summary,
+        messages: timeline?.session
+          ? timeline.messages.map((message) => ({ role: message.role, text: message.text }))
+          : [{ role: 'assistant', text: '先在主面板生成/打开内容，再从 MiniDock 继续。' }]
+      })
+    } catch {
+      attachQuickSession({
+        kind: card.kind,
+        title: card.title,
+        parentId: card.id,
+        messages: [{ role: 'assistant', text: '读取 session 失败，请回主面板确认内容状态。' }]
+      })
+    }
   }
 
   async function sendDailyMessage(message: string) {
@@ -151,9 +162,15 @@ export function MiniDock() {
     setMiniState('thinking')
 
     try {
-      await window.electron?.createDailySession({ message: text })
+      const daily = await window.electron?.createDailySession({ message: text })
+      setDailySession(daily?.session ?? null)
       const result = window.electron
-        ? await window.electron.sendClaudeMessage({ kind: 'daily', message: text })
+        ? await window.electron.sendClaudeMessage({
+          kind: 'daily',
+          message: text,
+          sessionId: daily?.session.id,
+          sessionFile: daily?.session.file
+        })
         : { ok: true, text: '浏览器预览模式不会调用 Claude CLI。' }
       setDailyMessage(result.text || '已创建日常会话。')
     } catch {
@@ -221,6 +238,8 @@ export function MiniDock() {
             kind: 'daily',
             mode: 'dialogue',
             title: '日常会话',
+            sessionId: dailySession?.id,
+            sessionFile: dailySession?.file,
             messages: [{ role: 'assistant', text: dailyMessage }]
           }) : () => attachQuickSession({
             kind: 'learn',
@@ -239,6 +258,8 @@ export function MiniDock() {
             kind: 'daily',
             mode: 'dialogue',
             title: '日常会话',
+            sessionId: dailySession?.id,
+            sessionFile: dailySession?.file,
             messages: [{ role: 'assistant', text: dailyMessage }]
           }) : () => attachQuickSession({
             kind: dockMode === 'office' ? 'office' : 'learn',
@@ -277,6 +298,7 @@ export function MiniDock() {
           <DockCardFlashcard
             dockMode={quickSession.kind}
             title={quickSession.title}
+            parentId={quickSession.parentId}
             onOpenMain={() => openMainView('learn')}
             onClose={ignoreNudge}
           />
@@ -284,6 +306,10 @@ export function MiniDock() {
           <DockCardQuickSession
             dockMode={quickSession?.kind ?? dockMode}
             title={quickSession?.title}
+            parentId={quickSession?.parentId}
+            sessionId={quickSession?.sessionId}
+            sessionFile={quickSession?.sessionFile}
+            itemSummary={quickSession?.itemSummary}
             messages={quickSession?.messages}
             onOpenMain={() => openMainView((quickSession?.kind ?? dockMode) === 'office' ? 'office' : (quickSession?.kind ?? dockMode) === 'learn' ? 'learn' : 'daily')}
             onClose={ignoreNudge}
@@ -617,12 +643,20 @@ function DockCardDrag({
 function DockCardQuickSession({
   dockMode,
   title,
+  parentId,
+  sessionId,
+  sessionFile,
+  itemSummary,
   messages,
   onOpenMain,
   onClose
 }: {
   dockMode: DockMode
   title?: string
+  parentId?: string
+  sessionId?: string
+  sessionFile?: string
+  itemSummary?: string
   messages?: Array<{ role: 'assistant' | 'user'; text: string }>
   onOpenMain: () => void
   onClose: () => void
@@ -630,6 +664,9 @@ function DockCardQuickSession({
   const [reply, setReply] = useState('')
   const [items, setItems] = useState(messages ?? [{ role: 'assistant' as const, text: '已进入轻量会话，可以继续推进。' }])
   const [sending, setSending] = useState(false)
+  const requiresSession = Boolean(window.electron) && (dockMode === 'learn' || dockMode === 'office')
+  const hasSession = Boolean(sessionId || sessionFile)
+  const inputDisabled = sending || (requiresSession && !hasSession)
 
   useEffect(() => {
     setItems(messages ?? [{ role: 'assistant' as const, text: '已进入轻量会话，可以继续推进。' }])
@@ -645,7 +682,11 @@ function DockCardQuickSession({
       const result = await window.electron?.sendClaudeMessage({
         kind: dockMode === 'office' ? 'office' : dockMode === 'learn' ? 'learn' : 'daily',
         message: text,
-        itemTitle: title
+        parentId,
+        sessionId,
+        sessionFile,
+        itemTitle: title,
+        itemSummary
       })
       setItems((list) => [...list.slice(0, -1), { role: 'assistant', text: result?.text || '没有返回内容。' }])
     } catch {
@@ -687,9 +728,9 @@ function DockCardQuickSession({
                 }
               }}
               placeholder="输入轻量回复"
-              disabled={sending}
+              disabled={inputDisabled}
             />
-            <button className="md-send" aria-label="SEND" disabled={!reply.trim() || sending} onClick={() => void sendReply()}>
+            <button className="md-send" aria-label="SEND" disabled={!reply.trim() || inputDisabled} onClick={() => void sendReply()}>
               <ArrowUp size={14} strokeWidth={2} />
             </button>
           </div>
@@ -702,38 +743,69 @@ function DockCardQuickSession({
 function DockCardFlashcard({
   dockMode,
   title,
+  parentId,
   onOpenMain,
   onClose
 }: {
   dockMode: DockMode
   title?: string
+  parentId?: string
   onOpenMain: () => void
   onClose: () => void
 }) {
-  const cards = [
-    {
-      level: '了解',
-      question: title === '抽查闪卡' ? '这一节最核心的概念是什么？' : `${title || '当前学习项'} 的核心概念是什么？`,
-      answer: '先用自己的话解释，再补一个能落到当前项目里的例子。'
-    },
-    {
-      level: '不懂',
-      question: '如果只记一个易错点，你会记什么？',
-      answer: '把概念边界和常见误用分开记录，避免只背结论。'
-    },
-    {
-      level: '熟练',
-      question: '怎么判断自己真的掌握了？',
-      answer: '能独立复述、完成最小练习，并指出一个真实限制。'
-    }
-  ]
+  const [cards, setCards] = useState<LearningQuizCard[]>(() => window.electron ? [] : browserPreviewCards(title))
   const [index, setIndex] = useState(0)
   const [showAnswer, setShowAnswer] = useState(false)
+  const [loading, setLoading] = useState(Boolean(parentId && window.electron))
+  const [error, setError] = useState('')
   const card = cards[index]
 
+  useEffect(() => {
+    if (!parentId || !window.electron) return
+    let cancelled = false
+    setLoading(true)
+    setError('')
+    void window.electron.ensureLearningQuiz({ kind: 'learning', id: parentId })
+      .then((result) => {
+        if (cancelled) return
+        setCards(result.cards || [])
+        if (!result.ok) setError(result.error || '读取 Quiz 闪卡失败')
+      })
+      .catch(() => {
+        if (!cancelled) setError('读取 Quiz 闪卡失败')
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [parentId])
+
   function nextCard() {
+    if (!cards.length) return
     setIndex((value) => (value + 1) % cards.length)
     setShowAnswer(false)
+  }
+
+  async function mark(level: LearningQuizLevel) {
+    if (!parentId || !card || !window.electron) {
+      nextCard()
+      return
+    }
+    try {
+      const result = await window.electron.saveLearningQuizAttempt({
+        kind: 'learning',
+        id: parentId,
+        cardId: card.id,
+        level,
+        userAnswer: card.userAnswer || ''
+      })
+      setCards(result.cards)
+      nextCard()
+    } catch {
+      setError('保存掌握状态失败')
+    }
   }
 
   const flashMode: DockMode = dockMode === 'daily' ? 'learn' : dockMode
@@ -746,13 +818,23 @@ function DockCardFlashcard({
           <button className="md-session-close md-flash-close" onClick={onClose} aria-label="CLOSE">
             <XIcon size={13} strokeWidth={1.6} />
           </button>
+          {!parentId && window.electron ? (
+            <div className="md-state-note">先在主面板生成/打开内容</div>
+          ) : loading ? (
+            <div className="md-state-note">正在读取 Quiz 闪卡...</div>
+          ) : error ? (
+            <div className="md-state-note">{error}</div>
+          ) : !card ? (
+            <div className="md-state-note">当前没有可用闪卡</div>
+          ) : (
+          <>
           <div className="md-src-stack" aria-label="learning card stack">
             <div className="md-src-card md-src-card-3" />
             <div className="md-src-card md-src-card-2" />
             <div className="md-src-card md-src-card-1" />
             <div className="md-src-card md-src-card-0">
               <div className="md-src-card-content">
-                <div className="md-flash-meta">{index + 1}/{cards.length} · {card.level}</div>
+                <div className="md-flash-meta">{index + 1}/{cards.length} · {flashLevelLabel(card.level)}</div>
                 <div className="md-flash-question">{card.question}</div>
                 <button className="md-flash-answer" onClick={() => setShowAnswer((value) => !value)}>
                   {showAnswer ? card.answer : '> 在这里输入你的回答'}
@@ -762,12 +844,34 @@ function DockCardFlashcard({
           </div>
           <div className="md-flash-actions">
             <button onClick={nextCard}>下一张</button>
-            <button className="primary" onClick={nextCard}>标记掌握</button>
+            <button onClick={() => void mark('unknown')}>不懂</button>
+            <button onClick={() => void mark('learning')}>了解</button>
+            <button className="primary" onClick={() => void mark('known')}>熟练</button>
           </div>
+          </>
+          )}
         </div>
       </div>
     </div>
   )
+}
+
+function flashLevelLabel(level: LearningQuizLevel): string {
+  if (level === 'known') return '熟练'
+  if (level === 'learning') return '了解'
+  return '不懂'
+}
+
+function browserPreviewCards(title?: string): LearningQuizCard[] {
+  return [{
+    id: 'preview-q001',
+    question: title === '抽查闪卡' ? '这一节最核心的概念是什么？' : `${title || '当前学习项'} 的核心概念是什么？`,
+    answer: '先用自己的话解释，再补一个能落到当前项目里的例子。',
+    source: '浏览器预览',
+    createdAt: new Date().toISOString(),
+    level: 'learning',
+    userAnswer: ''
+  }]
 }
 
 function modeCode(mode: DockMode): ModeKind {

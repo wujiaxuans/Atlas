@@ -21,6 +21,10 @@ interface QuickSessionState {
   kind: DockMode
   mode?: 'dialogue' | 'flashcard'
   title: string
+  parentId?: string
+  sessionId?: string
+  sessionFile?: string
+  itemSummary?: string
   messages: Array<{ role: 'assistant' | 'user'; text: string }>
 }
 

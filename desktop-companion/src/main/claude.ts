@@ -547,7 +547,7 @@ ${context.sessionMarkdown}
 }
 
 async function persistClaudeTurn(input: ClaudeChatInput, userText: string, assistantText: string): Promise<string | undefined> {
-  if (input.kind !== 'learn' && input.kind !== 'office') return undefined
+  if (input.kind === 'daily' && !input.sessionId && !input.sessionFile) return undefined
   return appendActiveSessionTurn({
     kind: input.kind,
     parentId: input.parentId,

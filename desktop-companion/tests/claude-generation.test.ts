@@ -261,6 +261,26 @@ describe('Claude SDK generation state loop', () => {
     expect(result.text).toBe('OK')
   })
 
+  test('persists daily chat turns when a session id is provided', async () => {
+    const { workspace, claude } = await loadModules()
+    const daily = await workspace.createDailySession({ message: '今天整理一下' })
+    onQuery = () => [
+      { type: 'assistant', message: { content: [{ type: 'text', text: '可以，先列三件事。' }] }, session_id: 'sdk-session-daily' }
+    ]
+
+    const result = await claude.sendClaudeChat({
+      kind: 'daily',
+      message: '继续',
+      sessionId: daily.session.id,
+      sessionFile: daily.session.file
+    })
+    const timeline = await workspace.readActiveSessionTimeline({ kind: 'daily', sessionId: daily.session.id })
+
+    expect(result.ok).toBe(true)
+    expect(result.sessionUpdatedAt).toBeTruthy()
+    expect(timeline.messages.map((message) => message.text)).toEqual(expect.arrayContaining(['继续', '可以，先列三件事。']))
+  })
+
   test('reply pending question clears active question and marks item ready', async () => {
     const { workspace, claude } = await loadModules()
     const created = await createLearningFixture(workspace)
