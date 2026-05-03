@@ -1,0 +1,157 @@
+:root {
+  /* Colors */
+  --bg-desk: #0A0A0B !important;
+  --bg-desk-2: #0A0A0B !important;
+  
+  --ink: #E8E6DF !important;
+  --ink-2: #c4c3be !important;
+  --ink-3: #9A9A93 !important;
+  --ink-4: #5A5A55 !important;
+  --ink-5: #5A5A55 !important;
+  
+  --line: rgba(255, 255, 255, 0.08) !important;
+  --line-2: rgba(255, 255, 255, 0.16) !important;
+  --line-3: rgba(255, 255, 255, 0.24) !important;
+
+  /* Flattened Surfaces */
+  --glass-1: #111114 !important;
+  --glass-2: #16161A !important;
+  --glass-3: #1c1c20 !important;
+  --glass-hi: rgba(124, 255, 178, 0.12) !important;
+  --glass-stroke: rgba(255, 255, 255, 0.08) !important;
+  --glass-stroke-hi: rgba(255, 255, 255, 0.16) !important;
+
+  /* Accents */
+  --accent: #7CFFB2 !important;
+  --accent-2: #5AE89B !important;
+  --warn: #C46A6A !important;
+  --ok: #7CFFB2 !important;
+  --danger: #C46A6A !important;
+
+  /* Typography */
+  --font-sans: 'JetBrains Mono', ui-monospace, monospace !important;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace !important;
+
+  /* Shape & Style */
+  --glass-blur: 0px !important;
+  --glass-sat: 100% !important;
+
+  --r-sm: 4px !important;
+  --r: 8px !important;
+  --r-lg: 12px !important;
+}
+
+/* Background grid */
+.desktop {
+  background: var(--bg-desk) !important;
+  background-image: radial-gradient(circle, rgba(255, 255, 255, 0.04) 1px, transparent 1px) !important;
+  background-size: 16px 16px !important;
+}
+
+.desktop::after {
+  display: none !important;
+}
+
+/* Menu Bar */
+.menu-bar {
+  background: var(--glass-1) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 0 !important;
+  border-bottom-width: 1px !important;
+  border-bottom-style: solid !important;
+  border-color: var(--line) !important;
+  font-family: var(--font-mono) !important;
+  color: var(--ink-3) !important;
+}
+
+.menu-bar .item {
+  text-transform: uppercase !important;
+  letter-spacing: 0.1em !important;
+  font-size: 11px !important;
+  font-weight: 500 !important;
+}
+
+/* Base styles adjustments */
+body, input, button {
+  font-family: var(--font-mono) !important;
+}
+
+/* Dock styling overrides */
+.dock {
+  background: var(--glass-2) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border-radius: var(--r-lg) !important;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.5) !important;
+}
+
+.dock-icon.active {
+  background: rgba(124, 255, 178, 0.12) !important;
+  border-color: var(--accent) !important;
+  color: var(--accent) !important;
+}
+
+.dock-card {
+  background: var(--glass-2) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: 0 12px 40px rgba(0,0,0,0.8) !important;
+}
+
+.dock-card .hd {
+  letter-spacing: 0.08em !important;
+}
+
+.mini-view {
+  background: var(--glass-2) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: 0 12px 40px rgba(0,0,0,0.8) !important;
+}
+
+.mv-search, .qs-input input {
+  background: var(--glass-3) !important;
+  border: 1px solid var(--line) !important;
+}
+
+.mv-search:focus-within, .qs-input input:focus {
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 3px rgba(124,255,178,0.15) !important;
+  outline: none !important;
+}
+
+.btn-sm.primary {
+  background: var(--accent) !important;
+  color: var(--bg-desk) !important;
+  border: none !important;
+}
+
+.btn-sm:hover, .dock-icon:hover {
+  background: rgba(255,255,255,0.04) !important;
+}
+
+.ring {
+  border-top-color: var(--accent) !important;
+}
+
+.fake-dock {
+  background: var(--glass-1) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 1px solid var(--line) !important;
+}
+
+.fake-dock .app {
+  border: 1px dashed var(--line-3) !important;
+  background: transparent !important;
+}
+
+/* Generic glass overrides */
+.glass {
+  background: var(--glass-2) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 1px solid var(--line) !important;
+}
+

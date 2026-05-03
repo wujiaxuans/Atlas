@@ -1,0 +1,262 @@
+.mp2-panel.electron-panel {
+  position: relative;
+  inset: auto;
+  top: auto !important;
+  right: auto !important;
+  left: auto !important;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  z-index: 1;
+  border-radius: 18px;
+}
+
+.mp2-panel.electron-panel .mp2-topbar {
+  -webkit-app-region: drag;
+}
+
+.mp2-panel.electron-panel button,
+.mp2-panel.electron-panel input,
+.mp2-panel.electron-panel textarea {
+  -webkit-app-region: no-drag;
+}
+
+.mp2-panel.electron-panel .electron-page {
+  flex: 1;
+  min-height: 0;
+}
+
+.mp2-panel.electron-panel {
+  transform: none !important;
+}
+
+.mdv2 {
+  transform: translateZ(0);
+}
+
+.mini-view {
+  width: 280px;
+  height: 360px;
+  display: flex;
+  flex-direction: column;
+  border: 0.5px solid var(--glass-stroke);
+  border-radius: 14px;
+  overflow: hidden;
+  font-size: 12px;
+}
+
+.mini-view.session {
+  width: 360px;
+  height: 460px;
+}
+
+.mini-view.files-view {
+  position: fixed;
+  left: auto;
+  transform: none;
+  z-index: 150;
+}
+
+.mv-hd {
+  position: relative;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  padding: 0 10px 0 14px;
+  border-bottom: 0.5px solid var(--line);
+  -webkit-app-region: drag;
+}
+
+.mv-hd .title {
+  font-weight: 600;
+  font-size: 12.5px;
+  color: var(--ink);
+}
+
+.mv-close-btn {
+  position: absolute;
+  top: 9px;
+  right: 10px;
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 5px;
+  padding: 0;
+  background: transparent;
+  color: var(--ink-3);
+  -webkit-app-region: no-drag;
+}
+
+.mv-close-btn:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--ink);
+}
+
+.mv-section-h {
+  padding: 8px 14px 6px;
+  color: var(--ink-4);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.mv-list {
+  flex: 1;
+  overflow: auto;
+  padding: 0 6px 6px;
+}
+
+.mv-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  font-size: 12px;
+}
+
+.mv-item .ico {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0.5px dashed var(--line-2);
+  border-radius: 4px;
+}
+
+.mv-item .name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mv-item .path {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+}
+
+.mv-context-menu {
+  min-width: 140px;
+  padding: 4px;
+  border: 0.5px solid var(--line);
+  border-radius: 8px;
+  background: var(--glass-2);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  font-size: 12px;
+}
+
+.mv-context-item {
+  padding: 6px 10px;
+  border-radius: 4px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.mv-context-item:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--ink);
+}
+
+.board-hd,
+.settings-hd {
+  -webkit-app-region: drag;
+}
+
+.board-hd button,
+.settings-hd button,
+.board-window button,
+.settings-window button,
+.settings-window input,
+.settings-window textarea,
+.settings-window select {
+  -webkit-app-region: no-drag;
+}
+
+.mp2-file-actions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.mp2-tree-empty {
+  display: grid;
+  gap: 6px;
+  padding: 18px 10px 24px;
+  color: var(--ink-4);
+}
+
+.mp2-tree-empty strong {
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.mp2-tree-empty span {
+  max-width: 46ch;
+  color: var(--ink-5);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.mp2-tree-empty.is-error {
+  color: #c46a6a;
+}
+
+.mp2-tree-row span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mp2-tree-row em,
+.mv-item .path {
+  max-width: 46%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board-empty,
+.board-error {
+  margin: 8px;
+  border: 1px dashed rgba(232, 230, 223, 0.12);
+  border-radius: 8px;
+  color: var(--ink-5);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  padding: 14px;
+  text-align: center;
+}
+
+.board-error {
+  border-color: rgba(196, 106, 106, 0.35);
+  color: #c46a6a;
+  margin: 0 14px 8px;
+}
+
+.mp2-tree-empty button {
+  align-self: flex-start;
+  border: 1px solid rgba(124, 255, 178, 0.28);
+  border-radius: 999px;
+  background: rgba(124, 255, 178, 0.08);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 6px 12px;
+}
+
+.mp2-input button:disabled {
+  cursor: default;
+  opacity: 0.35;
+}

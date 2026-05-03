@@ -1,0 +1,377 @@
+:root {
+  /* Colors */
+  --bg-desk: #0A0A0B !important;
+  --bg-desk-2: #0A0A0B !important;
+  
+  --ink: #E8E6DF !important;
+  --ink-2: #c4c3be !important;
+  --ink-3: #9A9A93 !important;
+  --ink-4: #5A5A55 !important;
+  --ink-5: #5A5A55 !important;
+  
+  --line: rgba(255, 255, 255, 0.08) !important;
+  --line-2: rgba(255, 255, 255, 0.16) !important;
+  --line-3: rgba(255, 255, 255, 0.24) !important;
+
+  /* Flattened Surfaces */
+  --glass-1: #111114 !important;
+  --glass-2: #16161A !important;
+  --glass-3: #1c1c20 !important;
+  --glass-hi: rgba(124, 255, 178, 0.12) !important;
+  --glass-stroke: rgba(255, 255, 255, 0.08) !important;
+  --glass-stroke-hi: rgba(255, 255, 255, 0.16) !important;
+
+  /* Accents */
+  --accent: #7CFFB2 !important;
+  --accent-2: #5AE89B !important;
+  --warn: #C46A6A !important;
+  --ok: #7CFFB2 !important;
+  --danger: #C46A6A !important;
+
+  /* Typography */
+  --font-sans: 'JetBrains Mono', ui-monospace, monospace !important;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace !important;
+
+  /* Shape & Style */
+  --glass-blur: 0px !important;
+  --glass-sat: 100% !important;
+
+  --r-sm: 4px !important;
+  --r: 8px !important;
+  --r-lg: 12px !important;
+}
+
+/* Background grid */
+.desktop {
+  background: var(--bg-desk) !important;
+  background-image: radial-gradient(circle, rgba(255, 255, 255, 0.04) 1px, transparent 1px) !important;
+  background-size: 16px 16px !important;
+}
+
+.desktop::after {
+  display: none !important;
+}
+
+/* Menu Bar */
+.menu-bar {
+  background: var(--glass-1) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 0 !important;
+  border-bottom-width: 1px !important;
+  border-bottom-style: solid !important;
+  border-color: var(--line) !important;
+  font-family: var(--font-mono) !important;
+  color: var(--ink-3) !important;
+}
+
+.menu-bar .item {
+  text-transform: uppercase !important;
+  letter-spacing: 0.1em !important;
+  font-size: 11px !important;
+  font-weight: 500 !important;
+}
+
+/* Base styles adjustments */
+body, input, button {
+  font-family: var(--font-mono) !important;
+}
+
+/* Dock styling overrides */
+.dock {
+  background: var(--glass-2) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border-radius: var(--r-lg) !important;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.5) !important;
+}
+
+.dock-icon.active {
+  background: rgba(124, 255, 178, 0.12) !important;
+  border-color: var(--accent) !important;
+  color: var(--accent) !important;
+}
+
+.dock-card {
+  background: var(--glass-2) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: 0 12px 40px rgba(0,0,0,0.8) !important;
+}
+
+.dock-card .hd {
+  letter-spacing: 0.08em !important;
+}
+
+.mini-view {
+  background: var(--glass-2) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: 0 12px 40px rgba(0,0,0,0.8) !important;
+}
+
+.mv-search, .qs-input input {
+  background: var(--glass-3) !important;
+  border: 1px solid var(--line) !important;
+}
+
+.mv-search:focus-within, .qs-input input:focus {
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 3px rgba(124,255,178,0.15) !important;
+  outline: none !important;
+}
+
+.btn-sm.primary {
+  background: var(--accent) !important;
+  color: var(--bg-desk) !important;
+  border: none !important;
+}
+
+.btn-sm:hover, .dock-icon:hover {
+  background: rgba(255,255,255,0.04) !important;
+}
+
+.ring {
+  border-top-color: var(--accent) !important;
+}
+
+.fake-dock {
+  background: var(--glass-1) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 1px solid var(--line) !important;
+}
+
+.fake-dock .app {
+  border: 1px dashed var(--line-3) !important;
+  background: transparent !important;
+}
+
+/* Generic glass overrides */
+.glass {
+  background: var(--glass-2) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 1px solid var(--line) !important;
+}
+
+/* ATLAS_STYLE_ONLY_OVERRIDE_START
+   Only visual treatment: color, background, borders, shadows, icon color.
+   No layout, size, position, DOM, or interaction changes. */
+:root {
+  --bg-desk: #0a0a0b !important;
+  --bg-desk-2: #0a0a0b !important;
+  --ink: #e8e6df !important;
+  --ink-2: #c4c3be !important;
+  --ink-3: #9a9a93 !important;
+  --ink-4: #5a5a55 !important;
+  --ink-5: #4a4a45 !important;
+  --line: rgba(232, 230, 223, 0.08) !important;
+  --line-2: rgba(232, 230, 223, 0.16) !important;
+  --line-3: rgba(232, 230, 223, 0.24) !important;
+  --glass-1: #111114 !important;
+  --glass-2: #141418 !important;
+  --glass-3: #19191d !important;
+  --glass-hi: rgba(124, 255, 178, 0.08) !important;
+  --glass-stroke: rgba(232, 230, 223, 0.08) !important;
+  --glass-stroke-hi: rgba(232, 230, 223, 0.16) !important;
+  --accent: #7cffb2 !important;
+  --accent-2: #5ae89b !important;
+  --ok: #7cffb2 !important;
+  --warn: #b9a16c !important;
+  --danger: #c46a6a !important;
+  --ambient-violet: rgba(107, 78, 158, 0.08);
+  --ambient-violet-deep: rgba(72, 51, 120, 0.06);
+}
+
+.desktop {
+  background-color: var(--bg-desk) !important;
+  background-image:
+    radial-gradient(ellipse 1000px 600px at -8% -12%, var(--ambient-violet) 0%, transparent 56%),
+    radial-gradient(ellipse 820px 520px at 112% 92%, var(--ambient-violet-deep) 0%, transparent 60%),
+    radial-gradient(circle, rgba(232, 230, 223, 0.032) 1px, transparent 1px) !important;
+  background-size: 100% 100%, 100% 100%, 16px 16px !important;
+}
+
+.menu-bar,
+.main-panel,
+.mini-view,
+.dock,
+.dock-card,
+.fake-dock,
+.glass,
+.doc .block,
+.chat-msg .bubble,
+.msg.user,
+.mv-item:hover,
+.side-item.active,
+.tree-row:hover,
+.file-search,
+.chat-input,
+.qs-input .field,
+.mv-search,
+.btn-sm,
+.top-btn,
+.iconbtn,
+.new-btn {
+  background-color: var(--glass-1) !important;
+  border-color: var(--line) !important;
+  color: var(--ink-2) !important;
+}
+
+.main-panel,
+.mini-view,
+.dock-card,
+.fake-dock,
+.glass {
+  box-shadow:
+    0 1px 0 rgba(232, 230, 223, 0.035) inset,
+    0 18px 54px rgba(0, 0, 0, 0.46) !important;
+}
+
+.mp-top,
+.mp-tabs,
+.subtabs,
+.side,
+.side-hd,
+.work-hd,
+.chat-foot,
+.mv-hd,
+.mv-actions,
+.qs-status,
+.qs-input,
+.file-bar {
+  border-color: var(--line) !important;
+}
+
+.mp-top .ws,
+.mp-tab.active,
+.subtab.active,
+.work-hd .t,
+.chat-msg .bubble,
+.doc h3,
+.doc p,
+.tree-row .name,
+.mv-item .name,
+.side-item.active,
+.dock-card .body {
+  color: var(--ink) !important;
+}
+
+.mp-top .mode,
+.mp-top .lock,
+.mp-top .top-btn,
+.mp-top .iconbtn,
+.side-group,
+.tree-section-h,
+.mv-section-h,
+.chat-msg .who,
+.session-row,
+.crumb,
+.doc h2,
+.dock-card .hd,
+.dock-card .meta {
+  color: var(--ink-3) !important;
+}
+
+svg,
+.md-mode-icon,
+.dock-icon,
+.entry-icon,
+.bigicon-bubble,
+.iconbtn,
+.top-btn,
+.btn-sm {
+  color: var(--ink-3) !important;
+  stroke: currentColor !important;
+}
+
+.dock-icon.active,
+.entry-icon.active,
+.session-row .pill.active,
+.chip.doing,
+.chip.done,
+.mp-tab.active,
+.subtab.active,
+.btn-sm.primary,
+.watch-btn.primary,
+.watch-reply-btn {
+  color: var(--ink) !important;
+  background-color: rgba(124, 255, 178, 0.08) !important;
+  border-color: rgba(124, 255, 178, 0.28) !important;
+}
+
+.chip .d,
+.dock .stat-dot,
+.idle-state .dot,
+.pending-row .dot.cool {
+  background: var(--accent) !important;
+  box-shadow: 0 0 10px rgba(124, 255, 178, 0.35) !important;
+}
+
+.mp-top .lock .toggle,
+.chat-input .send,
+.idle-chat-send,
+.btn-sm.primary,
+.ring {
+  border-color: rgba(124, 255, 178, 0.32) !important;
+}
+
+.chat-input .send,
+.idle-chat-send {
+  background: var(--accent) !important;
+  color: #07140c !important;
+}
+
+.chat-msg.user .bubble,
+.msg.user,
+.md-bubble-msg.user {
+  background-color: rgba(232, 230, 223, 0.035) !important;
+  border-color: var(--line-2) !important;
+  color: var(--ink) !important;
+}
+
+.bigicon-bubble,
+.watch-notif-hd > div:first-child,
+.watch-reply-btn .num {
+  background:
+    radial-gradient(60% 60% at 35% 30%, rgba(232, 230, 223, 0.07), transparent 70%),
+    rgba(232, 230, 223, 0.025) !important;
+  border-color: var(--line-2) !important;
+}
+
+.twk-panel {
+  background: #111114 !important;
+  color: var(--ink) !important;
+  border-color: var(--line) !important;
+  box-shadow: 0 18px 52px rgba(0, 0, 0, 0.46) !important;
+}
+
+.twk-hd,
+.twk-body,
+.twk-lbl,
+.twk-val,
+.twk-sect {
+  color: var(--ink-3) !important;
+}
+
+.twk-hd b,
+.twk-lbl > span:first-child {
+  color: var(--ink) !important;
+}
+
+.twk-field,
+.twk-num,
+.twk-x,
+.twk-btn.secondary {
+  background: #16161a !important;
+  color: var(--ink-2) !important;
+  border-color: var(--line) !important;
+}
+
+.twk-toggle[data-on="1"],
+.twk-btn {
+  background: var(--accent) !important;
+  color: #07140c !important;
+}
+/* ATLAS_STYLE_ONLY_OVERRIDE_END */

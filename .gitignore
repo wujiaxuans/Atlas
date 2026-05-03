@@ -1,0 +1,28 @@
+# Local orchestration/runtime state
+.orchestry/
+.vite/
+.worktrees/
+.claude/settings.local.json
+.agents/skills/huashu-design/
+.claude/skills/huashu-design/
+
+# Dependencies
+node_modules/
+
+# Build/package output
+dist/
+out/
+release/
+
+# Logs and temporary files
+*.log
+*.tmp
+*.temp
+*.bak
+*~
+temp_*
+tmp_*
+
+# OS/editor noise
+.DS_Store
+Thumbs.db

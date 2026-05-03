@@ -1,0 +1,156 @@
+export {}
+
+declare global {
+  interface WorkspaceFile {
+    id: string
+    name: string
+    type: 'file' | 'folder'
+    path: string
+    lastOpened: string
+  }
+
+  interface WorkspaceTask {
+    id: string
+    title: string
+    status: 'todo' | 'doing' | 'done'
+    nextAction: string
+    files: number
+    updatedAt: string
+    summary: string
+    priority?: number
+    aiState?: 'idle' | 'generating' | 'needs_reply' | 'ready' | 'error'
+  }
+
+  type WorkspaceBoardKind = 'learning' | 'work'
+
+  interface WorkspaceBoardItem extends WorkspaceTask {
+    kind: WorkspaceBoardKind
+    file: string
+    workDir?: string
+    reviewRound?: number
+  }
+
+  interface WorkspaceBoardCreateInput {
+    kind: WorkspaceBoardKind
+    title: string
+    status: 'todo' | 'doing'
+    priority: number
+    content?: string
+    materials?: string
+  }
+
+  interface WorkspaceBoardCreateResult {
+    item: WorkspaceBoardItem
+    items: WorkspaceBoardItem[]
+  }
+
+  interface WorkspaceSession {
+    id: string
+    mode: 'daily' | 'study' | 'work'
+    title: string
+    updatedAt: string
+    file: string
+    itemId?: string
+    taskId?: string
+    summary?: string
+  }
+
+  interface WorkspaceChatMessage {
+    role: 'user' | 'assistant'
+    text: string
+    timestamp: string
+  }
+
+  interface WorkspaceSessionTimeline {
+    session: WorkspaceSession | null
+    messages: WorkspaceChatMessage[]
+  }
+
+  interface CreateDailySessionResult {
+    session: WorkspaceSession
+    sessions: WorkspaceSession[]
+  }
+
+  interface WorkspaceSettings {
+    onboardingCompleted?: boolean
+    chatStyle: string
+    dailyAvgHours: number
+    learningPreference: string
+    outputLanguage: string
+    nickname: string
+    occupation: string
+    userDetails: string
+    todayStatusOptions: string
+    workspacePath: string
+    claudeCliPath: string
+    claudeEnv: string
+    claudeVariables: string
+    claudeModel: string
+    claudeAvailable?: boolean
+    claudeDetectedPath?: string
+  }
+
+  interface FileOrganizeRule {
+    id: string
+    name: string
+    prompt: string
+    readonly?: boolean
+  }
+
+  interface ClaudeChatInput {
+    kind: 'daily' | 'learn' | 'office'
+    message: string
+    parentId?: string
+    sessionId?: string
+    sessionFile?: string
+    itemTitle?: string
+    itemSummary?: string
+  }
+
+  interface ClaudeChatResult {
+    ok: boolean
+    text: string
+    error?: string
+    sessionUpdatedAt?: string
+  }
+
+  type WorkspacePathKind = 'file' | 'folder' | 'both'
+
+  interface Window {
+    electron: {
+      setMiniDock: () => Promise<void>
+      setMiniDockSize: (kind: 'default' | 'quick-session') => Promise<void>
+      setMainPanel: () => Promise<void>
+      setMainRail: (side: 'left' | 'right') => Promise<void>
+      hideMiniDockIfNearEdge: () => Promise<{ hidden: boolean; edge: 'left' | 'right' | null }>
+      passThroughMouseEvents: (durationMs?: number) => Promise<void>
+      setMousePassthrough: (enabled: boolean) => Promise<void>
+      onMiniDockHidden: (callback: (result: { hidden: boolean; edge: 'left' | 'right' | null }) => void) => () => void
+      getPosition: () => Promise<{ x: number; y: number }>
+      setPosition: (x: number, y: number) => Promise<void>
+      openOverlayWindow: (kind: 'mini-files' | 'learn-board' | 'office-board' | 'settings-window') => Promise<void>
+      closeCurrentWindow: () => Promise<void>
+      listWorkspaceFiles: () => Promise<WorkspaceFile[]>
+      listWorkspaceTasks: () => Promise<WorkspaceTask[]>
+      listWorkspaceBoard: (kind: WorkspaceBoardKind) => Promise<WorkspaceBoardItem[]>
+      createWorkspaceBoardItem: (input: WorkspaceBoardCreateInput) => Promise<WorkspaceBoardCreateResult>
+      updateWorkspaceBoardItem: (kind: WorkspaceBoardKind, id: string, patch: Partial<Pick<WorkspaceBoardItem, 'status' | 'priority' | 'aiState'>>) => Promise<WorkspaceBoardItem[]>
+      listDailySessions: () => Promise<WorkspaceSession[]>
+      createDailySession: (input: { message: string }) => Promise<CreateDailySessionResult>
+      readSessionTimeline: (input: Pick<ClaudeChatInput, 'kind' | 'parentId' | 'sessionId' | 'sessionFile'>) => Promise<WorkspaceSessionTimeline>
+      getWorkspaceSettings: () => Promise<WorkspaceSettings>
+      saveWorkspaceSettings: (settings: WorkspaceSettings) => Promise<WorkspaceSettings>
+      detectClaudeConfig: () => Promise<WorkspaceSettings>
+      listFileOrganizeRules: () => Promise<FileOrganizeRule[]>
+      saveFileOrganizeRules: (rules: FileOrganizeRule[]) => Promise<FileOrganizeRule[]>
+      openWorkspacePath: (path: string) => Promise<string>
+      addWorkspacePaths: (kind?: WorkspacePathKind) => Promise<WorkspaceFile[]>
+      addWorkspacePathEntries: (paths: string[]) => Promise<WorkspaceFile[]>
+      sendClaudeMessage: (input: ClaudeChatInput) => Promise<ClaudeChatResult>
+      setOrb: () => Promise<void>
+      setInfoCard: () => Promise<void>
+      setChatPanel: () => Promise<void>
+      platform: string
+    }
+  }
+}

@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>Atlas — 桌面 AI 工作台 · 线框</title>
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<link rel="stylesheet" href="styles.css?v=3" />
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+<script src="https://mcp.figma.com/mcp/html-to-design/capture.js" async></script>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel" src="tweaks-panel.jsx"></script>
+<script type="text/babel" src="capybara.jsx"></script>
+<script type="text/babel" src="mini-dock.jsx"></script>
+<script type="text/babel" src="mini-views.jsx"></script>
+<script type="text/babel" src="main-panel.jsx"></script>
+
+<script type="text/babel">
+const { useState, useEffect } = React;
+
+const TWEAK_DEFAULTS = /*EDITMODE-BEGIN*/{
+  "dockShape": "strip",
+  "density": "comfy",
+  "glass": "medium",
+  "dockState": "message",
+  "muted": false
+}/*EDITMODE-END*/;
+
+// Pending items for the idle Dock card
+const PENDING = [
+  { name: "RC1 回归用例核对", tone: "cool", when: "5m" },
+  { name: "WebGPU BindGroup 笔记", tone: "warm", when: "1h" },
+  { name: "User Research 摘要", tone: "", when: "昨天" },
+];
+
+function App() {
+  const [t, setTweak] = useTweaks(TWEAK_DEFAULTS);
+
+  // Workspace state
+  // mode: "desktop" (only dock) | "mini" (dock + mini view) | "main" (dock + main panel)
+  const [mode, setMode] = useState("desktop");
+  const [activeView, setActiveView] = useState(null); // "files" | "learn" | "office"
+  const [mainTab, setMainTab] = useState("files");
+
+  // Dock state mapping comes from tweak (so the screenshot tour is visible)
+  const dockState = t.dockState;
+  const muted = t.muted || dockState === "muted";
+
+  function openMini(kind) {
+    if (kind === "settings" || kind === "board") {
+      // out of scope this round — show a faint note
+      return;
+    }
+    setActiveView(kind);
+    setMode("mini");
+  }
+  function openMain(tabId) {
+    if (tabId) setMainTab(tabId);
+    setMode("main");
+    setActiveView(tabId || null);
+  }
+  function closeMain() {
+    setMode("desktop");
+    setActiveView(null);
+  }
+  function closeMini() {
+    setMode("desktop");
+    setActiveView(null);
+  }
+
+  // Dock entry click — different routing based on current mode
+  function onDockEntry(kind) {
+    if (kind === "files" || kind === "learn" || kind === "office") {
+      if (mode === "main") {
+        // already in main → just switch tab
+        setMainTab(kind);
+      } else {
+        openMini(kind);
+      }
+    } else if (kind === "board" || kind === "settings") {
+      // out of scope
+    }
+  }
+
+  return (
+    <div className="desktop"
+         data-density={t.density}
+         data-glass={t.glass}>
+      {/* fake macOS chrome to give context */}
+      <div className="menu-bar">
+        <span className="apple"></span>
+        <span className="item" style={{fontWeight:600}}>Atlas</span>
+        <span className="item">File</span>
+        <span className="item">Edit</span>
+        <span className="item">View</span>
+        <span className="item">Window</span>
+        <span className="item">Help</span>
+        <span className="right">
+          <span>{new Date().toLocaleDateString("zh-CN", {month:"short", day:"numeric"})}</span>
+          <span>14:32</span>
+        </span>
+      </div>
+
+      <div className="desk-icons">
+        <div className="icon"><div className="glyph folder" /><span>项目</span></div>
+        <div className="icon"><div className="glyph folder" /><span>素材</span></div>
+        <div className="icon"><div className="glyph" /><span>笔记.md</span></div>
+      </div>
+
+      <div className="fake-dock">
+        <div className="app" /><div className="app" /><div className="app" />
+        <div className="app" /><div className="app" /><div className="app" />
+        <div className="app" /><div className="app" />
+      </div>
+
+      {/* Main Panel (P03–P06) */}
+      {mode === "main" && (
+        <MainPanel
+          tab={mainTab}
+          onTab={setMainTab}
+          onClose={closeMain}
+          onOpenBoard={() => {/* out of scope */}}
+        />
+      )}
+
+      {/* Mini Dock + adjacent panel (P02 / P10 / P11 / P12) */}
+      <div className="dock-anchor">
+        {/* idle expanded card */}
+        {mode === "desktop" && dockState === "idle" && (
+          <DockCardIdle
+            onChatClick={() => openMini("learn")}
+            onIconClick={(k) => {
+              if (k === "files") openMini("files");
+              else if (k === "learn" || k === "learn-board") openMini("learn");
+              else if (k === "office" || k === "office-board") openMini("office");
+            }} />
+        )}
+        {mode === "desktop" && dockState === "message" && (
+          <DockCardMessage text="检测到你在编辑 PRD-v0.6.md。需要我把昨天的研究结论整理成段落补进去吗?" />
+        )}
+        {mode === "desktop" && dockState === "quick_reply" && (
+          <DockCardQuickReply text="刚跑完 RC1 回归 · 1 项失败,要先看失败用例,还是把通过率发到群里?"
+                              options={["看失败用例", "发群里"]} />
+        )}
+        {mode === "desktop" && dockState === "thinking" && <DockCardThinking />}
+        {mode === "desktop" && dockState === "muted" && <DockCardMuted />}
+
+        {/* mini view (P10) — files */}
+        {mode === "mini" && activeView === "files" && (
+          <MiniViewFiles
+            onOpenMain={() => openMain("files")}
+            onClose={closeMini}
+          />
+        )}
+        {/* quick session (P11/P12) — learn / office */}
+        {mode === "mini" && activeView === "learn" && (
+          <QuickSession kind="learn"
+            onOpenMain={() => openMain("learn")}
+            onClose={closeMini}
+          />
+        )}
+        {mode === "mini" && activeView === "office" && (
+          <QuickSession kind="office"
+            onOpenMain={() => openMain("office")}
+            onClose={closeMini}
+          />
+        )}
+
+        {/* the dock itself, always present */}
+        <MiniDock
+          shape={t.dockShape}
+          state={dockState}
+          activeEntry={mode === "main" ? mainTab : activeView}
+          muted={muted}
+          onEntryClick={onDockEntry}
+          onExpand={() => openMain(mainTab)}
+        />
+      </div>
+
+      {/* low-fi annotations */}
+      <div className="note" style={{top: 36, left: 16}}>
+        ▸ 桌面占位 · 真实场景下贴在用户的工作背景之上
+      </div>
+      {mode === "desktop" && (
+        <div className="note" style={{top: "50%", right: 16, transform:"translate(0, -120%)"}}>
+          ▸ Mini Dock 贴右边缘 · 当前状态: {dockState}
+        </div>
+      )}
+      {mode === "main" && (
+        <div className="note" style={{top: "10%", left: "50%", transform:"translateX(-50%)"}}>
+          ▸ Main Panel · 屏幕宽 40% · 默认贴右居中 · 可拖动
+        </div>
+      )}
+
+      <TweaksPanel>
+        <TweakSection label="Mini Dock" />
+        <TweakRadio label="形态" value={t.dockShape}
+                    options={["strip","pill","square"]}
+                    onChange={(v) => setTweak("dockShape", v)} />
+        <TweakSelect label="状态(预览)" value={t.dockState}
+                     options={["idle","message","quick_reply","thinking","muted"]}
+                     onChange={(v) => setTweak("dockState", v)} />
+        <TweakToggle label="勿扰" value={t.muted}
+                     onChange={(v) => setTweak("muted", v)} />
+
+        <TweakSection label="布局" />
+        <TweakRadio label="信息密度" value={t.density}
+                    options={["compact","regular","comfy"]}
+                    onChange={(v) => setTweak("density", v)} />
+        <TweakRadio label="玻璃强度" value={t.glass}
+                    options={["low","medium","high"]}
+                    onChange={(v) => setTweak("glass", v)} />
+
+        <TweakSection label="导航" />
+        <TweakButton label="桌面态(只剩 Dock)"
+                     onClick={() => { setMode("desktop"); setActiveView(null); }} />
+        <TweakButton label="打开 mini_view 文件"
+                     onClick={() => openMini("files")} />
+        <TweakButton label="打开 Quick Session 学习"
+                     onClick={() => openMini("learn")} />
+        <TweakButton label="打开 Quick Session 办公"
+                     onClick={() => openMini("office")} />
+        <TweakButton label="展开 Main Panel · 文件"
+                     onClick={() => openMain("files")} />
+        <TweakButton label="展开 Main Panel · 学习"
+                     onClick={() => openMain("learn")} />
+        <TweakButton label="展开 Main Panel · 办公"
+                     onClick={() => openMain("office")} />
+      </TweaksPanel>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>

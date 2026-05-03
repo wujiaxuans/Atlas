@@ -1,0 +1,139 @@
+import type {
+  CreateWorkspaceBoardItemInput,
+  UpdateWorkspaceBoardItemInput,
+  WorkspaceBoardKind,
+  WorkspacePathKind,
+  WorkspaceSessionLookup,
+  WorkspaceSettings
+} from './workspace'
+import type { ClaudeChatInput } from './claude'
+
+const boardKinds = new Set<WorkspaceBoardKind>(['learning', 'work'])
+const pathKinds = new Set<WorkspacePathKind>(['file', 'folder', 'both'])
+const boardStatuses = new Set(['todo', 'doing'])
+const updateStatuses = new Set(['todo', 'doing', 'done'])
+const aiStates = new Set(['idle', 'generating', 'needs_reply', 'ready', 'error'])
+const claudeKinds = new Set<ClaudeChatInput['kind']>(['daily', 'learn', 'office'])
+
+function asRecord(input: unknown): Record<string, unknown> {
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+    throw new Error('IPC payload must be an object')
+  }
+  return input as Record<string, unknown>
+}
+
+function stringValue(value: unknown, fallback = ''): string {
+  return typeof value === 'string' ? value.trim() : fallback
+}
+
+function limitedString(value: unknown, maxLength: number): string {
+  return stringValue(value).slice(0, maxLength)
+}
+
+function finiteNumber(value: unknown, fallback: number): number {
+  const next = typeof value === 'number' ? value : Number(value)
+  return Number.isFinite(next) ? next : fallback
+}
+
+export function isWorkspaceBoardKind(kind: unknown): kind is WorkspaceBoardKind {
+  return typeof kind === 'string' && boardKinds.has(kind as WorkspaceBoardKind)
+}
+
+export function normalizePathKind(kind: unknown): WorkspacePathKind {
+  return typeof kind === 'string' && pathKinds.has(kind as WorkspacePathKind) ? kind as WorkspacePathKind : 'both'
+}
+
+export function normalizePathList(input: unknown): string[] {
+  if (!Array.isArray(input)) return []
+  return input
+    .filter((path): path is string => typeof path === 'string')
+    .map((path) => path.trim())
+    .filter(Boolean)
+    .slice(0, 100)
+}
+
+export function normalizeBoardCreateInput(input: unknown): CreateWorkspaceBoardItemInput {
+  const data = asRecord(input)
+  if (!isWorkspaceBoardKind(data.kind)) {
+    throw new Error(`Unknown board kind: ${String(data.kind)}`)
+  }
+
+  const title = limitedString(data.title, 120)
+  if (!title) throw new Error('Board item title is required')
+
+  const status = typeof data.status === 'string' && boardStatuses.has(data.status) ? data.status : 'todo'
+  return {
+    kind: data.kind,
+    title,
+    status: status as CreateWorkspaceBoardItemInput['status'],
+    priority: Math.max(1, Math.min(5, Math.round(finiteNumber(data.priority, 3)))),
+    content: limitedString(data.content, 20000),
+    materials: limitedString(data.materials, 20000)
+  }
+}
+
+export function normalizeBoardUpdateInput(input: unknown): UpdateWorkspaceBoardItemInput {
+  const data = asRecord(input)
+  const patch: UpdateWorkspaceBoardItemInput = {}
+  if (typeof data.status === 'string' && updateStatuses.has(data.status)) {
+    patch.status = data.status as UpdateWorkspaceBoardItemInput['status']
+  }
+  if (data.priority !== undefined) {
+    patch.priority = Math.max(1, Math.min(5, Math.round(finiteNumber(data.priority, 3))))
+  }
+  if (typeof data.aiState === 'string' && aiStates.has(data.aiState)) {
+    patch.aiState = data.aiState as UpdateWorkspaceBoardItemInput['aiState']
+  }
+  return patch
+}
+
+export function normalizeSettingsInput(input: unknown): Partial<WorkspaceSettings> {
+  const data = asRecord(input)
+  return {
+    onboardingCompleted: typeof data.onboardingCompleted === 'boolean' ? data.onboardingCompleted : undefined,
+    chatStyle: limitedString(data.chatStyle, 80),
+    dailyAvgHours: Math.max(1, Math.min(16, finiteNumber(data.dailyAvgHours, 4))),
+    learningPreference: limitedString(data.learningPreference, 500),
+    outputLanguage: limitedString(data.outputLanguage, 80),
+    nickname: limitedString(data.nickname, 80),
+    occupation: limitedString(data.occupation, 120),
+    userDetails: limitedString(data.userDetails, 2000),
+    todayStatusOptions: limitedString(data.todayStatusOptions, 500),
+    workspacePath: limitedString(data.workspacePath, 1000),
+    claudeCliPath: limitedString(data.claudeCliPath, 1000),
+    claudeEnv: limitedString(data.claudeEnv, 120),
+    claudeVariables: limitedString(data.claudeVariables, 4000),
+    claudeModel: limitedString(data.claudeModel, 120)
+  }
+}
+
+export function normalizeClaudeChatInput(input: unknown): ClaudeChatInput {
+  const data = asRecord(input)
+  const kind = typeof data.kind === 'string' && claudeKinds.has(data.kind as ClaudeChatInput['kind'])
+    ? data.kind as ClaudeChatInput['kind']
+    : 'daily'
+  const message = limitedString(data.message, 20000)
+  if (!message) throw new Error('Claude message is required')
+  return {
+    kind,
+    message,
+    parentId: limitedString(data.parentId, 200),
+    sessionId: limitedString(data.sessionId, 200),
+    sessionFile: limitedString(data.sessionFile, 1000),
+    itemTitle: limitedString(data.itemTitle, 200),
+    itemSummary: limitedString(data.itemSummary, 1000)
+  }
+}
+
+export function normalizeSessionLookupInput(input: unknown): WorkspaceSessionLookup {
+  const data = asRecord(input)
+  const kind = typeof data.kind === 'string' && claudeKinds.has(data.kind as ClaudeChatInput['kind'])
+    ? data.kind as ClaudeChatInput['kind']
+    : 'daily'
+  return {
+    kind,
+    parentId: limitedString(data.parentId, 200),
+    sessionId: limitedString(data.sessionId, 200),
+    sessionFile: limitedString(data.sessionFile, 1000)
+  }
+}

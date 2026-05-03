@@ -1,0 +1,1141 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Atlas Terminal Ambient Reference Board</title>
+    <style>
+      :root {
+        --bg: #0a0a0b;
+        --surface: #111114;
+        --surface-2: #151518;
+        --surface-3: #1a1a1e;
+        --text: #e8e6df;
+        --text-2: #a4a39b;
+        --text-3: #676760;
+        --line: rgba(232, 230, 223, 0.08);
+        --line-2: rgba(232, 230, 223, 0.16);
+        --mint: #7cffb2;
+        --mint-soft: rgba(124, 255, 178, 0.08);
+        --mint-line: rgba(124, 255, 178, 0.28);
+        --violet: rgba(106, 78, 158, 0.18);
+        --violet-soft: rgba(106, 78, 158, 0.075);
+        --violet-deep: rgba(61, 43, 108, 0.12);
+        --font-mono: "JetBrains Mono", "IBM Plex Mono", "SF Mono", Consolas, ui-monospace, monospace;
+        --font-cn: "Microsoft YaHei UI", "PingFang SC", "HarmonyOS Sans", sans-serif;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        color: var(--text);
+        font-family: var(--font-mono);
+        background:
+          radial-gradient(ellipse 840px 520px at 2% 8%, rgba(106, 78, 158, 0.12), transparent 68%),
+          radial-gradient(ellipse 760px 500px at 96% 78%, rgba(61, 43, 108, 0.10), transparent 70%),
+          radial-gradient(circle, rgba(232, 230, 223, 0.032) 1px, transparent 1px),
+          var(--bg);
+        background-size: 100% 100%, 100% 100%, 16px 16px, 100% 100%;
+        overflow-x: hidden;
+      }
+
+      .board {
+        position: relative;
+        width: 1680px;
+        min-height: 1420px;
+        margin: 0 auto;
+        padding: 28px;
+      }
+
+      .topline {
+        height: 30px;
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        border-bottom: 1px solid var(--line);
+        color: var(--text-2);
+        font-size: 11px;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+      }
+
+      .brand-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--mint);
+        box-shadow: 0 0 13px rgba(124, 255, 178, 0.42);
+      }
+
+      .live {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--mint);
+      }
+
+      .spacer {
+        flex: 1;
+      }
+
+      .caption {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        margin: 18px 0 22px;
+      }
+
+      h1 {
+        margin: 0;
+        font-size: 26px;
+        line-height: 1.2;
+        font-weight: 520;
+        letter-spacing: 0.02em;
+      }
+
+      .brief {
+        width: 620px;
+        color: var(--text-2);
+        font-family: var(--font-cn);
+        font-size: 13px;
+        line-height: 1.72;
+        text-align: right;
+      }
+
+      .layout {
+        display: grid;
+        grid-template-columns: 520px 1fr;
+        gap: 24px;
+        align-items: start;
+      }
+
+      .left-stack,
+      .right-stack {
+        display: grid;
+        gap: 22px;
+      }
+
+      .label {
+        margin-bottom: 8px;
+        color: var(--text-3);
+        font-size: 11px;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+      }
+
+      .surface {
+        position: relative;
+        overflow: hidden;
+        border: 1px solid var(--line);
+        background:
+          linear-gradient(180deg, rgba(232, 230, 223, 0.026), rgba(232, 230, 223, 0.008)),
+          var(--surface);
+        box-shadow: 0 24px 62px rgba(0, 0, 0, 0.36);
+      }
+
+      .surface::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        background-image: radial-gradient(circle, rgba(232, 230, 223, 0.026) 1px, transparent 1px);
+        background-size: 16px 16px;
+        opacity: 0.76;
+        mask-image: linear-gradient(to bottom, black, transparent 90%);
+      }
+
+      .content {
+        position: relative;
+        z-index: 2;
+      }
+
+      .edge-light {
+        position: absolute;
+        pointer-events: none;
+        z-index: 1;
+      }
+
+      .edge-light.left {
+        left: -70px;
+        top: -48px;
+        width: 240px;
+        height: 200px;
+        background: radial-gradient(ellipse, rgba(106, 78, 158, 0.24), rgba(106, 78, 158, 0.10) 42%, transparent 72%);
+      }
+
+      .edge-light.right {
+        right: -80px;
+        bottom: -70px;
+        width: 260px;
+        height: 220px;
+        background: radial-gradient(ellipse, rgba(61, 43, 108, 0.16), rgba(61, 43, 108, 0.06) 44%, transparent 74%);
+      }
+
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 24px;
+        max-width: 170px;
+        padding: 0 10px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        color: var(--text-2);
+        background: rgba(232, 230, 223, 0.022);
+        font-size: 11px;
+        white-space: nowrap;
+      }
+
+      .pill.active {
+        color: var(--text);
+        border-color: var(--mint-line);
+        background: var(--mint-soft);
+      }
+
+      .icon-btn {
+        width: 26px;
+        height: 26px;
+        display: grid;
+        place-items: center;
+        border: 1px solid var(--line);
+        border-radius: 50%;
+        color: var(--text-2);
+        background: transparent;
+        font-size: 13px;
+      }
+
+      .button {
+        height: 32px;
+        padding: 0 14px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        color: var(--text-2);
+        background: transparent;
+        font-size: 11px;
+        letter-spacing: 0.08em;
+      }
+
+      .button.primary {
+        color: #07140c;
+        border-color: var(--mint);
+        background: var(--mint);
+      }
+
+      .small-text {
+        color: var(--text-3);
+        font-size: 10px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+
+      .mini-dock {
+        width: 220px;
+        height: 260px;
+        border-radius: 24px;
+        padding: 12px;
+      }
+
+      .dock-row {
+        min-height: 28px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 11px;
+      }
+
+      .mode {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--mint);
+        font-size: 11px;
+        letter-spacing: 0.12em;
+      }
+
+      .dock-stage {
+        position: relative;
+        height: 142px;
+        padding: 8px 0 0 70px;
+      }
+
+      .dock-status {
+        width: 120px;
+        min-height: 116px;
+        display: grid;
+        align-content: center;
+        gap: 8px;
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        padding: 10px 10px 10px 12px;
+        background: rgba(232, 230, 223, 0.018);
+      }
+
+      .dock-status .code {
+        color: var(--mint);
+        font-size: 22px;
+        line-height: 1;
+      }
+
+      .dock-status .task {
+        font-family: var(--font-cn);
+        color: var(--text);
+        font-size: 12px;
+        line-height: 1.35;
+      }
+
+      .dock-status .next {
+        color: var(--text-3);
+        font-family: var(--font-cn);
+        font-size: 10px;
+        line-height: 1.35;
+      }
+
+      .ip-rest {
+        position: absolute;
+        left: -2px;
+        bottom: 3px;
+        width: 78px;
+        image-rendering: pixelated;
+        filter: saturate(0.9) brightness(0.94) drop-shadow(0 9px 12px rgba(0, 0, 0, 0.4));
+      }
+
+      .input {
+        height: 36px;
+        display: grid;
+        grid-template-columns: 1fr 24px;
+        align-items: center;
+        gap: 8px;
+        padding: 5px 7px 5px 12px;
+        border: 1px solid var(--line-2);
+        border-radius: 999px;
+        background: var(--surface-2);
+        color: var(--text-3);
+        font-size: 12px;
+      }
+
+      .send {
+        width: 24px;
+        height: 24px;
+        display: grid;
+        place-items: center;
+        border-radius: 50%;
+        color: #07140c;
+        background: var(--mint);
+      }
+
+      .quick {
+        width: 380px;
+        height: 500px;
+        border-radius: 26px;
+        padding: 14px;
+      }
+
+      .quick-head {
+        min-height: 52px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding-bottom: 10px;
+        border-bottom: 1px solid var(--line);
+      }
+
+      .avatar {
+        width: 46px;
+        height: 46px;
+        display: grid;
+        place-items: center;
+        overflow: hidden;
+        border: 1px solid var(--line);
+        border-radius: 50%;
+        background: rgba(232, 230, 223, 0.02);
+      }
+
+      .avatar img {
+        width: 46px;
+        height: 46px;
+        object-fit: contain;
+        image-rendering: pixelated;
+        filter: saturate(0.9) brightness(0.95);
+      }
+
+      .resume-card {
+        margin: 12px 0 10px;
+        padding: 12px;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        background: rgba(232, 230, 223, 0.018);
+      }
+
+      .resume-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+        margin-top: 10px;
+      }
+
+      .mini-field {
+        min-height: 44px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 7px 8px;
+      }
+
+      .mini-field b {
+        display: block;
+        margin-bottom: 4px;
+        color: var(--text-3);
+        font-size: 9px;
+        font-weight: 400;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+
+      .mini-field span {
+        color: var(--text-2);
+        font-family: var(--font-cn);
+        font-size: 12px;
+        line-height: 1.3;
+      }
+
+      .chatlog {
+        height: 242px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding: 4px 2px 10px;
+        overflow: hidden;
+      }
+
+      .msg {
+        max-width: 84%;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 10px 11px;
+        color: var(--text);
+        background: rgba(232, 230, 223, 0.02);
+        font-family: var(--font-cn);
+        font-size: 12px;
+        line-height: 1.52;
+      }
+
+      .msg.ai::before {
+        content: "ATLAS";
+        display: block;
+        margin-bottom: 5px;
+        color: var(--text-3);
+        font-family: var(--font-mono);
+        font-size: 9px;
+        letter-spacing: 0.08em;
+      }
+
+      .msg.user {
+        align-self: flex-end;
+        border-color: var(--line-2);
+        background: rgba(232, 230, 223, 0.035);
+      }
+
+      .rail-row {
+        display: flex;
+        align-items: end;
+        gap: 26px;
+      }
+
+      .rail-small {
+        width: 42px;
+        height: 184px;
+        display: grid;
+        place-items: center;
+        gap: 10px;
+        padding: 10px 0;
+        border-radius: 999px;
+      }
+
+      .rail-big {
+        width: 88px;
+        height: 286px;
+        display: grid;
+        align-content: start;
+        justify-items: center;
+        gap: 8px;
+        padding: 12px 8px;
+        border-radius: 24px;
+      }
+
+      .rail-btn {
+        width: 30px;
+        height: 30px;
+        display: grid;
+        place-items: center;
+        border: 1px solid transparent;
+        border-radius: 50%;
+        color: var(--text-2);
+        font-size: 11px;
+      }
+
+      .rail-item {
+        width: 64px;
+        height: 32px;
+        display: grid;
+        grid-template-columns: 24px 1fr;
+        align-items: center;
+        gap: 6px;
+        border: 1px solid transparent;
+        border-radius: 10px;
+        color: var(--text-2);
+        font-size: 11px;
+      }
+
+      .rail-item .sym {
+        width: 24px;
+        height: 24px;
+        display: grid;
+        place-items: center;
+        border: 1px solid var(--line);
+        border-radius: 50%;
+        color: var(--text-3);
+      }
+
+      .rail-btn.active,
+      .rail-item.active {
+        color: var(--text);
+        border-color: var(--mint-line);
+        background: var(--mint-soft);
+      }
+
+      .rail-item.active .sym {
+        color: var(--mint);
+        border-color: var(--mint-line);
+      }
+
+      .rail-note {
+        width: 250px;
+        color: var(--text-3);
+        font-family: var(--font-cn);
+        font-size: 12px;
+        line-height: 1.7;
+      }
+
+      .main-panel {
+        width: 872px;
+        height: 650px;
+        display: flex;
+        flex-direction: column;
+        border-radius: 16px;
+      }
+
+      .window-top {
+        height: 48px;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 0 16px;
+        border-bottom: 1px solid var(--line);
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 12px;
+        letter-spacing: 0.08em;
+      }
+
+      .tabs {
+        height: 40px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 0 16px;
+        border-bottom: 1px solid var(--line);
+      }
+
+      .tab {
+        padding: 5px 11px;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        color: var(--text-3);
+        font-size: 12px;
+        letter-spacing: 0.08em;
+      }
+
+      .tab.active {
+        color: var(--text);
+        border-color: var(--line);
+        background: rgba(232, 230, 223, 0.026);
+      }
+
+      .context-strip {
+        display: grid;
+        grid-template-columns: 1.25fr 1fr 1fr;
+        gap: 8px;
+        padding: 10px 16px;
+        border-bottom: 1px solid var(--line);
+      }
+
+      .context-cell {
+        min-height: 44px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 7px 9px;
+        background: rgba(232, 230, 223, 0.014);
+      }
+
+      .context-cell b {
+        display: block;
+        margin-bottom: 4px;
+        color: var(--text-3);
+        font-size: 9px;
+        font-weight: 400;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+
+      .context-cell span {
+        color: var(--text-2);
+        font-family: var(--font-cn);
+        font-size: 12px;
+        line-height: 1.25;
+      }
+
+      .mp-body {
+        flex: 1;
+        display: grid;
+        grid-template-columns: 246px 1fr;
+        min-height: 0;
+      }
+
+      .side {
+        overflow: hidden;
+        padding: 12px 10px;
+        border-right: 1px solid var(--line);
+      }
+
+      .new {
+        height: 30px;
+        display: grid;
+        place-items: center;
+        margin-bottom: 12px;
+        border: 1px dashed var(--line-2);
+        border-radius: 8px;
+        color: var(--text-2);
+        font-size: 11px;
+      }
+
+      .group {
+        display: flex;
+        justify-content: space-between;
+        margin: 12px 0 6px;
+        color: var(--text-3);
+        font-size: 10px;
+        letter-spacing: 0.11em;
+      }
+
+      .item {
+        min-height: 38px;
+        display: grid;
+        grid-template-columns: 10px 1fr;
+        gap: 8px;
+        align-items: center;
+        padding: 7px 8px;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        color: var(--text-2);
+        font-family: var(--font-cn);
+        font-size: 12px;
+      }
+
+      .item .state {
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: var(--text-3);
+      }
+
+      .item.active {
+        color: var(--text);
+        border-color: var(--line-2);
+        background: rgba(232, 230, 223, 0.022);
+      }
+
+      .item.active .state {
+        background: var(--mint);
+        box-shadow: 0 0 9px rgba(124, 255, 178, 0.34);
+      }
+
+      .work {
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+      }
+
+      .work-head {
+        min-height: 56px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 0 18px;
+        border-bottom: 1px solid var(--line);
+      }
+
+      .title-cn {
+        font-family: var(--font-cn);
+        font-size: 17px;
+        font-weight: 420;
+      }
+
+      .subtabs {
+        height: 38px;
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        padding: 0 18px;
+        border-bottom: 1px solid var(--line);
+      }
+
+      .subtab {
+        padding: 5px 10px;
+        color: var(--text-3);
+        font-family: var(--font-cn);
+        font-size: 12px;
+      }
+
+      .subtab.active {
+        color: var(--text);
+        box-shadow: inset 0 -1px 0 var(--mint);
+      }
+
+      .conversation {
+        min-height: 0;
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+      }
+
+      .stream {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        padding: 18px 22px;
+      }
+
+      .foot {
+        padding: 12px 18px 16px;
+        border-top: 1px solid var(--line);
+      }
+
+      .session {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 8px;
+        color: var(--text-3);
+        font-size: 10px;
+        letter-spacing: 0.08em;
+      }
+
+      .session span:not(:first-child) {
+        padding: 2px 8px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+      }
+
+      .session .current {
+        color: var(--text);
+        border-color: var(--mint-line);
+      }
+
+      .settings {
+        width: 640px;
+        height: 560px;
+        display: grid;
+        grid-template-rows: 48px 1fr;
+        border-radius: 16px;
+      }
+
+      .settings-body {
+        display: grid;
+        grid-template-columns: 170px 1fr;
+        min-height: 0;
+      }
+
+      .settings-nav {
+        padding: 14px 10px;
+        border-right: 1px solid var(--line);
+      }
+
+      .nav-item {
+        height: 36px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0 10px;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        color: var(--text-2);
+        font-size: 12px;
+        letter-spacing: 0.06em;
+      }
+
+      .nav-item .num {
+        color: var(--text-3);
+        font-size: 10px;
+      }
+
+      .nav-item.active {
+        color: var(--text);
+        border-color: var(--line-2);
+        background: rgba(232, 230, 223, 0.024);
+      }
+
+      .form {
+        display: grid;
+        align-content: start;
+        gap: 12px;
+        padding: 18px;
+      }
+
+      .field {
+        display: grid;
+        gap: 7px;
+      }
+
+      .field label {
+        color: var(--text-3);
+        font-size: 10px;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+      }
+
+      .control {
+        min-height: 38px;
+        display: flex;
+        align-items: center;
+        padding: 0 12px;
+        border: 1px solid var(--line);
+        border-radius: 9px;
+        background: var(--surface-2);
+        color: var(--text-2);
+        font-family: var(--font-cn);
+        font-size: 13px;
+      }
+
+      .textarea {
+        min-height: 92px;
+        align-items: flex-start;
+        padding-top: 10px;
+        line-height: 1.6;
+      }
+
+      .chipline {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      .footer-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 10px;
+        margin-top: 4px;
+      }
+
+      .callout {
+        position: absolute;
+        right: 28px;
+        bottom: 22px;
+        width: 480px;
+        padding: 10px 12px;
+        border: 1px dashed var(--line);
+        border-radius: 10px;
+        color: var(--text-2);
+        background: rgba(17, 17, 20, 0.74);
+        font-family: var(--font-cn);
+        font-size: 12px;
+        line-height: 1.65;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="board">
+      <div class="topline">
+        <span class="live"><span class="brand-dot"></span> LIVE · ATLAS DESIGN REF</span>
+        <span>TERMINAL AMBIENT</span>
+        <span>LOCAL WORKSPACE MEMORY</span>
+        <span class="spacer"></span>
+        <span>2026-04-29 · 17:10:00</span>
+      </div>
+
+      <section class="caption">
+        <h1>ATLAS.SYS / WINDOW REFERENCE BOARD</h1>
+        <div class="brief">
+          这版继续参考 `/web` 当前功能，但只修改 `/atls` 参考稿。重点收敛紫色氛围光、Mini Dock 状态信息、Quick Session 续接上下文、Main Panel workspace 语义、设置窗口和悬浮条。
+        </div>
+      </section>
+
+      <section class="layout">
+        <div class="left-stack">
+          <div>
+            <div class="label">01 / Mini Dock small window · idle</div>
+            <div class="surface mini-dock">
+              <span class="edge-light left"></span>
+              <span class="edge-light right"></span>
+              <div class="content">
+                <div class="dock-row">
+                  <div class="mode"><span class="brand-dot"></span><span>LRN</span></div>
+                  <div class="pill active">小忙</div>
+                  <div class="icon-btn">↗</div>
+                </div>
+                <div class="dock-stage">
+                  <img class="ip-rest" src="../web/imports/assets/picture-ip-sitting.png" alt="pixel companion" />
+                  <div class="dock-status">
+                    <div class="code">01</div>
+                    <div class="task">哈希冲突处理</div>
+                    <div class="next">NEXT: 完成探测对比</div>
+                  </div>
+                </div>
+                <div class="input">
+                  <span>&gt; 和 Atlas 说点什么</span>
+                  <span class="send">↵</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <div class="label">02 / Quick Session · enlarged resume window</div>
+            <div class="surface quick">
+              <span class="edge-light left"></span>
+              <span class="edge-light right"></span>
+              <div class="content">
+                <div class="quick-head">
+                  <div>
+                    <div class="small-text">RESUME SESSION · LEARN #2</div>
+                    <div style="margin-top: 5px; font-family: var(--font-cn); font-size: 15px;">哈希冲突处理</div>
+                  </div>
+                  <div class="avatar">
+                    <img src="../web/imports/assets/picture-ip-avatar.png" alt="atlas avatar" />
+                  </div>
+                </div>
+
+                <div class="resume-card">
+                  <div class="small-text">CURRENT CONTEXT</div>
+                  <div class="resume-grid">
+                    <div class="mini-field">
+                      <b>LAST STOP</b>
+                      <span>开放寻址法</span>
+                    </div>
+                    <div class="mini-field">
+                      <b>NEXT</b>
+                      <span>线性探测 vs 二次探测</span>
+                    </div>
+                    <div class="mini-field">
+                      <b>PENDING</b>
+                      <span>第 1 节学完了吗？</span>
+                    </div>
+                    <div class="mini-field">
+                      <b>STATUS</b>
+                      <span>DOING · 小忙</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="chatlog">
+                  <div class="msg ai">我先接上刚才的进度。先用一句话说明：线性探测为什么容易形成 primary clustering？</div>
+                  <div class="msg user">因为冲突后会连续占用相邻槽位，后续 key 更容易落入同一段。</div>
+                  <div class="msg ai">对。下一题只看差异：二次探测缓解了什么，又带来了什么限制？</div>
+                </div>
+                <div class="input">
+                  <span>&gt; 输入轻量回复</span>
+                  <span class="send">↵</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <div class="label">03 / Floating rail · collapsed and expanded</div>
+            <div class="rail-row">
+              <div class="surface rail-small">
+                <span class="edge-light left"></span>
+                <span class="brand-dot"></span>
+                <span class="rail-btn active">L</span>
+                <span class="rail-btn">W</span>
+                <span class="rail-btn">B</span>
+                <span class="rail-btn">↗</span>
+              </div>
+              <div class="surface rail-big">
+                <span class="edge-light left"></span>
+                <span class="pill active">DND OFF</span>
+                <span class="rail-item"><span class="sym">D</span><span>DAY</span></span>
+                <span class="rail-item"><span class="sym">F</span><span>FILE</span></span>
+                <span class="rail-item active"><span class="sym">L</span><span>LRN</span></span>
+                <span class="rail-item"><span class="sym">W</span><span>WRK</span></span>
+                <span class="rail-item"><span class="sym">B</span><span>BRD</span></span>
+                <span class="rail-btn">↗</span>
+              </div>
+              <div class="rail-note">
+                小态只显示状态和入口。大态给短码和图标位，避免中文竖排造成识别负担。它是贴边工具条，不承载正文。
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="right-stack">
+          <div>
+            <div class="label">04 / Main Panel · learning workbench</div>
+            <div class="surface main-panel">
+              <span class="edge-light left"></span>
+              <span class="edge-light right"></span>
+              <div class="content" style="display: contents;">
+                <div class="window-top">
+                  <div class="brand"><span class="brand-dot"></span><span>ATLAS.SYS</span></div>
+                  <span class="pill">LOCAL WORKSPACE</span>
+                  <span class="pill">CLAUDE CONNECTED</span>
+                  <span class="spacer"></span>
+                  <span class="button">OPEN BOARD</span>
+                  <span class="icon-btn">×</span>
+                </div>
+                <div class="tabs">
+                  <span class="tab">DAILY</span>
+                  <span class="tab">FILES</span>
+                  <span class="tab active">LEARN</span>
+                  <span class="tab">WORK</span>
+                </div>
+                <div class="context-strip">
+                  <div class="context-cell">
+                    <b>WORKSPACE</b>
+                    <span>E:\tx_AIProduct</span>
+                  </div>
+                  <div class="context-cell">
+                    <b>NEXT ACTION</b>
+                    <span>完成线性探测和二次探测对比</span>
+                  </div>
+                  <div class="context-cell">
+                    <b>PENDING</b>
+                    <span>第 1 节学完了吗？</span>
+                  </div>
+                </div>
+                <div class="mp-body">
+                  <aside class="side">
+                    <div class="new">+ 新建学习项</div>
+                    <div class="group"><span>TODO</span><span>2</span></div>
+                    <div class="item"><span class="state"></span><span>系统设计面试题集</span></div>
+                    <div class="item"><span class="state"></span><span>Rust 异步运行时</span></div>
+                    <div class="group"><span>DOING</span><span>1</span></div>
+                    <div class="item active"><span class="state"></span><span>哈希冲突处理</span></div>
+                    <div class="group"><span>DONE</span><span>1</span></div>
+                    <div class="item"><span class="state"></span><span>OKLCH 色彩空间</span></div>
+                  </aside>
+                  <section class="work">
+                    <div class="work-head">
+                      <span class="title-cn">哈希冲突处理</span>
+                      <span class="pill active">DOING · P1</span>
+                      <span class="pill">OPEN ADDRESSING</span>
+                      <span class="spacer"></span>
+                      <span class="button">完成</span>
+                    </div>
+                    <div class="subtabs">
+                      <span class="subtab active">对话</span>
+                      <span class="subtab">学习详情</span>
+                      <span class="subtab">学习计划</span>
+                      <span class="subtab">Quiz</span>
+                      <span class="subtab">复盘</span>
+                    </div>
+                    <div class="conversation">
+                      <div class="stream">
+                        <div class="msg ai">已理解链地址法。开放寻址法还需要通过题目验证。下一步：完成线性探测和二次探测对比。</div>
+                        <div class="msg user">先帮我把线性探测的易错点列出来。</div>
+                        <div class="msg ai">重点看 primary clustering、删除标记 tombstone、装载因子上升后的探测长度。</div>
+                      </div>
+                      <div class="foot">
+                        <div class="input">
+                          <span>&gt; 输入问题或拖入资料</span>
+                          <span class="send">↵</span>
+                        </div>
+                        <div class="session">
+                          <span>SESSIONS</span>
+                          <span>1</span>
+                          <span class="current">2</span>
+                          <span>+</span>
+                          <span class="spacer"></span>
+                          <span>CWD: E:\tx_AIProduct</span>
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <div class="label">05 / Settings window · system preferences</div>
+            <div class="surface settings">
+              <span class="edge-light left"></span>
+              <span class="edge-light right"></span>
+              <div class="content" style="display: contents;">
+                <div class="window-top">
+                  <div class="brand"><span class="brand-dot"></span><span>ATLAS CONFIG</span></div>
+                  <span class="pill">FIRST RUN READY</span>
+                  <span class="spacer"></span>
+                  <span class="icon-btn">×</span>
+                </div>
+                <div class="settings-body">
+                  <nav class="settings-nav">
+                    <div class="nav-item active"><span class="num">01</span><span>PROFILE</span></div>
+                    <div class="nav-item"><span class="num">02</span><span>MODEL</span></div>
+                    <div class="nav-item"><span class="num">03</span><span>SPACE</span></div>
+                    <div class="nav-item"><span class="num">04</span><span>QUIET</span></div>
+                  </nav>
+                  <section class="form">
+                    <div class="field">
+                      <label>chat style · required</label>
+                      <div class="control">直接，但在我卡住时主动追问</div>
+                    </div>
+                    <div class="field">
+                      <label>daily average hours · required</label>
+                      <div class="control">4h / day</div>
+                    </div>
+                    <div class="field">
+                      <label>today status options</label>
+                      <div class="chipline">
+                        <span class="pill">悠闲</span>
+                        <span class="pill">放松</span>
+                        <span class="pill active">小忙</span>
+                        <span class="pill">累了</span>
+                      </div>
+                    </div>
+                    <div class="field">
+                      <label>workspace memory</label>
+                      <div class="control">E:\tx_AIProduct · local files, PRD, design notes</div>
+                    </div>
+                    <div class="field">
+                      <label>user details</label>
+                      <div class="control textarea">正在准备 AI 产品竞赛 Demo。偏好：短反馈、明确下一步、不要过度打扰。Mini Dock 可以保留像素 IP 增强陪伴感。</div>
+                    </div>
+                    <div class="footer-actions">
+                      <span class="button">取消</span>
+                      <span class="button primary">完成初始化</span>
+                    </div>
+                  </section>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div class="callout">
+        使用规则：像素 IP 只表达状态和陪伴，不替代信息结构。Mini Dock 可以明显使用，Quick Session 只用头像。Main Panel 与设置窗口原则上不放大 IP，避免工作区变成宠物化界面。
+      </div>
+    </main>
+  </body>
+</html>
