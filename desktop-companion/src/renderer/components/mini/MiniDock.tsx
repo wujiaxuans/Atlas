@@ -256,12 +256,9 @@ export function MiniDock() {
             sessionId: dailySession?.id,
             sessionFile: dailySession?.file,
             messages: [{ role: 'assistant', text: dailyMessage }]
-          }) : () => attachQuickSession({
-            kind: dockMode === 'office' ? 'office' : 'learn',
-            mode: 'dialogue',
-            title: '自定义回复',
-            messages: [{ role: 'assistant', text: activeNudge.message }]
-          })}
+          }) : () => {
+            void beginDockMode(dockMode === 'office' ? 'office' : 'learn')
+          }}
         />
       )}
       {miniState === 'quickReply' && (

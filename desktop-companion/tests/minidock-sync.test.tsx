@@ -164,6 +164,17 @@ describe('MiniDock workspace sync', () => {
     })
   })
 
+  test('active nudge custom reply enters learning selection instead of unbound quick session', async () => {
+    const user = userEvent.setup()
+    useUIStore.setState({ miniState: 'message', dockMode: 'learn' })
+    render(<MiniDock />)
+
+    await user.click(screen.getByRole('button', { name: /其他回答/ }))
+
+    expect(await screen.findByText('拖入学习看板卡片，或打开学习页')).toBeTruthy()
+    expect(screen.queryByPlaceholderText('输入轻量回复')).toBeNull()
+  })
+
   test('loads real learning quiz cards and saves MiniDock mastery attempts', async () => {
     const user = userEvent.setup()
     useUIStore.setState({
