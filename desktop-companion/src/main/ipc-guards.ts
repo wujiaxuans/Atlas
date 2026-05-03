@@ -6,7 +6,8 @@ import type {
   WorkspaceSessionLookup,
   WorkspaceSettings,
   CreateLearningQuizCardInput,
-  SaveLearningQuizAttemptInput
+  SaveLearningQuizAttemptInput,
+  CompleteLearningReviewInput
 } from './workspace'
 import type { ClaudeChatInput, EnsureLearningQuizInput, GenerateWorkspaceBoardItemInput, ReplyPendingQuestionInput } from './claude'
 
@@ -133,6 +134,39 @@ export function normalizeSaveLearningQuizAttemptInput(input: unknown): SaveLearn
     cardId,
     level: level as SaveLearningQuizAttemptInput['level'],
     userAnswer: limitedString(data.userAnswer, 4000)
+  }
+}
+
+export function normalizeGetLearningReviewInput(input: unknown): { kind: 'learning'; id: string } {
+  const data = asRecord(input)
+  if (data.kind !== 'learning') throw new Error(`Unknown review kind: ${String(data.kind)}`)
+  const id = limitedString(data.id, 200)
+  if (!id) throw new Error('Board item id is required')
+  return { kind: 'learning', id }
+}
+
+export function normalizeCompleteLearningReviewInput(input: unknown): CompleteLearningReviewInput {
+  const data = asRecord(input)
+  if (data.kind !== 'learning') throw new Error(`Unknown review kind: ${String(data.kind)}`)
+  const id = limitedString(data.id, 200)
+  if (!id) throw new Error('Board item id is required')
+  const recallText = limitedString(data.recallText, 20000)
+  if (!recallText) throw new Error('Recall text is required')
+  const diagnoses = Array.isArray(data.diagnoses)
+    ? data.diagnoses.slice(0, 50).map((value) => {
+      const diagnosis = asRecord(value)
+      return {
+        cardId: limitedString(diagnosis.cardId, 80),
+        reason: limitedString(diagnosis.reason, 200)
+      }
+    }).filter((diagnosis) => diagnosis.cardId && diagnosis.reason)
+    : []
+  return {
+    kind: 'learning',
+    id,
+    recallText,
+    diagnoses,
+    notes: limitedString(data.notes, 8000)
   }
 }
 

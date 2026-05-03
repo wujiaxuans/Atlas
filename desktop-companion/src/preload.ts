@@ -29,6 +29,8 @@ contextBridge.exposeInMainWorld('electron', {
   ensureLearningQuiz: (input: unknown) => ipcRenderer.invoke('workspace:ensure-learning-quiz', input),
   saveLearningQuizAttempt: (input: unknown) => ipcRenderer.invoke('workspace:save-learning-quiz-attempt', input),
   createLearningQuizCard: (input: unknown) => ipcRenderer.invoke('workspace:create-learning-quiz-card', input),
+  getLearningReview: (input: unknown) => ipcRenderer.invoke('workspace:get-learning-review', input),
+  completeLearningReview: (input: unknown) => ipcRenderer.invoke('workspace:complete-learning-review', input),
   readWorkspaceBoardItemDetail: (input: unknown) => ipcRenderer.invoke('workspace:read-board-item-detail', input),
   updateWorkspaceBoardItem: (kind: string, id: string, patch: unknown) => ipcRenderer.invoke('workspace:update-board-item', kind, id, patch),
   listDailySessions: () => ipcRenderer.invoke('workspace:list-daily-sessions'),

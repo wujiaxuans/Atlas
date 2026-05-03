@@ -113,6 +113,40 @@ declare global {
     cards: LearningQuizCard[]
   }
 
+  type LearningReviewStatus = 'ready' | 'not_ready' | 'no_quiz_cards' | 'no_attempts'
+
+  interface LearningReviewStats {
+    known: number
+    learning: number
+    unknown: number
+    unanswered: number
+  }
+
+  interface LearningReviewResult {
+    ok: boolean
+    status: LearningReviewStatus
+    reviewRound: number
+    nextReviewDate: string
+    stats: LearningReviewStats
+    weakCards: LearningQuizCard[]
+    reviewMarkdown: string
+    error?: string
+  }
+
+  interface LearningReviewDiagnosis {
+    cardId: string
+    reason: string
+  }
+
+  interface CompleteLearningReviewResult {
+    ok: boolean
+    items: WorkspaceBoardItem[]
+    reviewRound: number
+    nextReviewDate: string
+    summary: string
+    error?: string
+  }
+
   interface WorkspaceBoardItemDetail {
     item: WorkspaceBoardItem
     detailMarkdown: string
@@ -224,6 +258,8 @@ declare global {
       ensureLearningQuiz: (input: { kind: 'learning'; id: string }) => Promise<EnsureLearningQuizResult>
       saveLearningQuizAttempt: (input: { kind: 'learning'; id: string; cardId: string; level: LearningQuizLevel; userAnswer: string }) => Promise<SaveLearningQuizAttemptResult>
       createLearningQuizCard: (input: { kind: 'learning'; id: string; question: string; answer: string; source?: string }) => Promise<CreateLearningQuizCardResult>
+      getLearningReview: (input: { kind: 'learning'; id: string }) => Promise<LearningReviewResult>
+      completeLearningReview: (input: { kind: 'learning'; id: string; recallText: string; diagnoses: LearningReviewDiagnosis[]; notes?: string }) => Promise<CompleteLearningReviewResult>
       readWorkspaceBoardItemDetail: (input: { kind: WorkspaceBoardKind; id: string }) => Promise<WorkspaceBoardItemDetail>
       updateWorkspaceBoardItem: (kind: WorkspaceBoardKind, id: string, patch: Partial<Pick<WorkspaceBoardItem, 'status' | 'priority' | 'aiState'>>) => Promise<WorkspaceBoardItem[]>
       listDailySessions: () => Promise<WorkspaceSession[]>

@@ -1006,7 +1006,7 @@ function WorkPage({ kind, onOpenBoard }: any) {
           </TabsContent>
           {tabs.filter((name) => name !== '对话').map((name) => (
             <TabsContent key={name} value={name}>
-              <DocPane tab={name} kind={kind} item={current} />
+              <DocPane tab={name} kind={kind} item={current} onBoardItems={replaceBoardItems} />
             </TabsContent>
           ))}
         </Tabs>
@@ -1558,6 +1558,170 @@ function FlashcardQuiz({ item }: any) {
   );
 }
 
+function LearningReviewPanel({ item, onBoardItems }: any) {
+  const diagnosisOptions = ['概念没懂', '边界混淆', '不会迁移', '表达不完整', '粗心'];
+  const [review, setReview] = useState<LearningReviewResult | null>(null);
+  const [diagnoses, setDiagnoses] = useState<Record<string, string>>({});
+  const [recallText, setRecallText] = useState('');
+  const [notes, setNotes] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [result, setResult] = useState<CompleteLearningReviewResult | null>(null);
+  const stats = review?.stats || { known: 0, learning: 0, unknown: 0, unanswered: 0 };
+  const weakCards = review?.weakCards || [];
+  const canComplete = Boolean(recallText.trim()) && review?.status !== 'not_ready' && review?.status !== 'no_quiz_cards' && !saving && !loading;
+
+  function loadReview() {
+    if (!item?.id || !window.electron) return;
+    setLoading(true);
+    setError('');
+    setResult(null);
+    void window.electron.getLearningReview({ kind: 'learning', id: item.id })
+      .then((response) => {
+        setReview(response);
+        if (response.error) setError(response.error);
+      })
+      .catch((loadError) => {
+        setError(errorMessage(loadError));
+      })
+      .finally(() => {
+        setLoading(false);
+      });
+  }
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!item?.id || !window.electron) return;
+    setLoading(true);
+    setError('');
+    setResult(null);
+    void window.electron.getLearningReview({ kind: 'learning', id: item.id })
+      .then((response) => {
+        if (cancelled) return;
+        setReview(response);
+        if (response.error) setError(response.error);
+      })
+      .catch((loadError) => {
+        if (!cancelled) setError(errorMessage(loadError));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [item?.id]);
+
+  async function completeReview() {
+    if (!item?.id || !canComplete) return;
+    setSaving(true);
+    setError('');
+    try {
+      const response = await window.electron.completeLearningReview({
+        kind: 'learning',
+        id: item.id,
+        recallText: recallText.trim(),
+        diagnoses: Object.entries(diagnoses).map(([cardId, reason]) => ({ cardId, reason })),
+        notes: notes.trim()
+      });
+      setResult(response);
+      if (response.ok) onBoardItems?.(response.items);
+      else setError(response.error || '完成复盘失败');
+    } catch (completeError) {
+      setError(errorMessage(completeError));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="mp2-doc">
+      {error && <div className="mp2-tree-empty is-error">{error}</div>}
+      <section className="mp2-doc-block wide">
+        <span className="mp2-doc-label">REVIEW ROUND</span>
+        <h3>复盘{result?.reviewRound ?? review?.reviewRound ?? 0}</h3>
+        <p>{result?.summary || '基于 Quiz 检索结果做一次主动回忆，记录薄弱点并安排下一次复盘。'}</p>
+        <em>
+          {saving ? '保存中...' : result ? `已保存，下次复盘：${result.nextReviewDate}` : loading ? '读取 Review 数据' : `预计下次复盘：${review?.nextReviewDate || '-'}`}
+        </em>
+      </section>
+
+      {loading && <div className="mp2-tree-empty">读取 Review 数据</div>}
+      {review?.status === 'not_ready' && <div className="mp2-tree-empty">先完成学习内容生成，再进入复盘。</div>}
+      {review?.status === 'no_quiz_cards' && <div className="mp2-tree-empty">先进入 Quiz 生成/创建闪卡。</div>}
+      {review?.status === 'no_attempts' && <div className="mp2-tree-empty">没有有效检索记录，下次复盘设为明天</div>}
+
+      <div className="mp2-doc-grid">
+        <section className="mp2-doc-block">
+          <span className="mp2-doc-label">QUIZ STATS</span>
+          <strong>熟练 {stats.known}</strong>
+          <strong>了解 {stats.learning}</strong>
+          <strong>不懂 {stats.unknown}</strong>
+          <strong>未作答 {stats.unanswered}</strong>
+        </section>
+        <section className="mp2-doc-block wide">
+          <span className="mp2-doc-label">WEAK CARDS</span>
+          {weakCards.length ? (
+            <div className="mp2-doc-list">
+              {weakCards.map((card) => (
+                <div key={card.id}>
+                  <strong>{card.question}</strong>
+                  <p>你的答案：{card.userAnswer || '未作答'}</p>
+                  <details>
+                    <summary>正确答案</summary>
+                    <p>{card.answer}</p>
+                  </details>
+                  <div>
+                    {diagnosisOptions.map((option) => (
+                      <button
+                        key={option}
+                        className={diagnoses[card.id] === option ? 'active' : ''}
+                        disabled={saving}
+                        onClick={() => setDiagnoses((current) => ({ ...current, [card.id]: option }))}
+                      >
+                        {option}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p>当前没有薄弱或未作答闪卡。</p>
+          )}
+        </section>
+        <section className="mp2-doc-block wide">
+          <span className="mp2-doc-label">ACTIVE RECALL</span>
+          <textarea
+            rows={7}
+            value={recallText}
+            disabled={saving}
+            placeholder="> 用自己的话重建这个主题..."
+            onChange={(event) => setRecallText(event.target.value)}
+          />
+        </section>
+        <section className="mp2-doc-block wide">
+          <span className="mp2-doc-label">NOTES</span>
+          <textarea
+            rows={4}
+            value={notes}
+            disabled={saving}
+            placeholder="补充学习策略或上下文"
+            onChange={(event) => setNotes(event.target.value)}
+          />
+          <div>
+            <button disabled={saving} onClick={() => loadReview()}>重新加载</button>
+            <button className="primary" disabled={!canComplete} onClick={() => void completeReview()}>
+              完成本轮复盘
+            </button>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
+
 function stripFrontmatter(markdown: string): string {
   return markdown.replace(/^---\s*[\s\S]*?\s*---\s*/, '').trim();
 }
@@ -1587,7 +1751,7 @@ function MarkdownValue({ value, fallback }: { value?: string; fallback: React.Re
   );
 }
 
-function DocPane({ tab, kind, item }: any) {
+function DocPane({ tab, kind, item, onBoardItems }: any) {
   const isLearnView = kind === 'learn';
   const profile: any = isLearnView ? learningProfile(item) : officeProfile(item);
   const [detail, setDetail] = useState<WorkspaceBoardItemDetail | null>(null);
@@ -1697,23 +1861,7 @@ function DocPane({ tab, kind, item }: any) {
   }
 
   if (isLearnView && tab === '复盘') {
-    return (
-      <div className="mp2-doc">
-        <section className="mp2-doc-block wide">
-          <span className="mp2-doc-label">REVIEW ROUND</span>
-          <h3>{item?.review || '复盘0'}</h3>
-          <p>复盘页用于记录答错闪卡、薄弱概念和下一次建议复盘日期。完成一轮后由 Atlas 更新学习项的复盘轮次。</p>
-        </section>
-        <div className="mp2-doc-grid">
-          {profile.reviewFocus.map((text: string) => (
-            <section className="mp2-doc-block" key={text}>
-              <span className="mp2-doc-label">CHECKPOINT</span>
-              <strong>{text}</strong>
-            </section>
-          ))}
-        </div>
-      </div>
-    );
+    return <LearningReviewPanel item={item} onBoardItems={onBoardItems} />;
   }
 
   if (!isLearnView && tab === '任务详情') {

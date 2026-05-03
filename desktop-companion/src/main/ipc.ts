@@ -20,7 +20,9 @@ import { ensureLearningQuiz, generateWorkspaceBoardItem, replyPendingQuestion, s
 import {
   isWorkspaceBoardKind,
   normalizeCreateLearningQuizCardInput,
+  normalizeCompleteLearningReviewInput,
   normalizeEnsureLearningQuizInput,
+  normalizeGetLearningReviewInput,
   normalizeBoardGenerationInput,
   normalizeBoardCreateInput,
   normalizeBoardUpdateInput,
@@ -35,10 +37,12 @@ import {
 import {
   addWorkspacePathEntries,
   addWorkspacePaths,
+  completeLearningReview,
   createDailySession,
   createLearningQuizCard,
   createWorkspaceBoardItem,
   detectClaudeConfig,
+  getLearningReview,
   listDailySessions,
   readActiveSessionTimeline,
   readWorkspaceBoardItemDetail,
@@ -94,6 +98,8 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('workspace:ensure-learning-quiz', (_e, input) => ensureLearningQuiz(normalizeEnsureLearningQuizInput(input)))
   ipcMain.handle('workspace:save-learning-quiz-attempt', (_e, input) => saveLearningQuizAttempt(normalizeSaveLearningQuizAttemptInput(input)))
   ipcMain.handle('workspace:create-learning-quiz-card', (_e, input) => createLearningQuizCard(normalizeCreateLearningQuizCardInput(input)))
+  ipcMain.handle('workspace:get-learning-review', (_e, input) => getLearningReview(normalizeGetLearningReviewInput(input)))
+  ipcMain.handle('workspace:complete-learning-review', (_e, input) => completeLearningReview(normalizeCompleteLearningReviewInput(input)))
   ipcMain.handle('workspace:read-board-item-detail', (_e, input) => {
     const request = normalizeBoardGenerationInput(input)
     return readWorkspaceBoardItemDetail(request.kind, request.id)

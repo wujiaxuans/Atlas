@@ -8,6 +8,14 @@ let workspaceRoot = ''
 let userDataRoot = ''
 let failNextBoardWrite = false
 
+function expectedReviewDate(days: number): string {
+  const date = new Date()
+  date.setDate(date.getDate() + days)
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${date.getFullYear()}-${month}-${day}`
+}
+
 async function loadWorkspace(options: { writeSettings?: boolean } = {}) {
   const writeSettings = options.writeSettings ?? true
   vi.resetModules()
@@ -270,5 +278,132 @@ describe('workspace board contract', () => {
     const session = await readFile(sessionFile, 'utf8')
     expect(session).toContain('| card_id | level | user_answer | answered_at |')
     expect(session).toContain('| q001 | known | 我的回答 |')
+  })
+
+  test('gets learning review stats, weak cards, and existing review markdown', async () => {
+    const workspace = await loadWorkspace()
+    const created = await workspace.createWorkspaceBoardItem({
+      kind: 'learning',
+      title: '复盘读取',
+      status: 'doing',
+      priority: 2
+    })
+    await workspace.updateWorkspaceBoardItem('learning', created.item.id, { aiState: 'ready' })
+    await workspace.createLearningQuizCard({ kind: 'learning', id: created.item.id, question: '已掌握题', answer: 'A', source: '测试' })
+    await workspace.createLearningQuizCard({ kind: 'learning', id: created.item.id, question: '薄弱题', answer: 'B', source: '测试' })
+    await workspace.createLearningQuizCard({ kind: 'learning', id: created.item.id, question: '未作答题', answer: 'C', source: '测试' })
+    await workspace.saveLearningQuizAttempt({ kind: 'learning', id: created.item.id, cardId: 'q001', level: 'known', userAnswer: 'A' })
+    await workspace.saveLearningQuizAttempt({ kind: 'learning', id: created.item.id, cardId: 'q002', level: 'learning', userAnswer: '不完整' })
+
+    const review = await workspace.getLearningReview({ kind: 'learning', id: created.item.id })
+
+    expect(review.ok).toBe(true)
+    expect(review.reviewRound).toBe(0)
+    expect(review.stats).toMatchObject({ known: 1, learning: 1, unknown: 0, unanswered: 1 })
+    expect(review.weakCards.map((card) => card.id)).toEqual(['q002', 'q003'])
+    expect(review.reviewMarkdown).toContain('## Review')
+  })
+
+  test('completes learning review and updates frontmatter, board, and session review', async () => {
+    const workspace = await loadWorkspace()
+    const created = await workspace.createWorkspaceBoardItem({
+      kind: 'learning',
+      title: '复盘完成',
+      status: 'doing',
+      priority: 2
+    })
+    await workspace.updateWorkspaceBoardItem('learning', created.item.id, { aiState: 'ready' })
+    await workspace.createLearningQuizCard({
+      kind: 'learning',
+      id: created.item.id,
+      question: '什么是复盘？',
+      answer: '基于练习记录总结掌握状态。',
+      source: '学习详情'
+    })
+    await workspace.saveLearningQuizAttempt({
+      kind: 'learning',
+      id: created.item.id,
+      cardId: 'q001',
+      level: 'learning',
+      userAnswer: '总结掌握状态'
+    })
+
+    const result = await workspace.completeLearningReview({
+      kind: 'learning',
+      id: created.item.id,
+      recallText: '复盘是基于练习结果重新解释主题并安排下一次间隔。',
+      diagnoses: [{ cardId: 'q001', reason: '表达不完整' }],
+      notes: '需要继续练习术语解释'
+    })
+
+    expect(result.ok).toBe(true)
+    expect(result.reviewRound).toBe(1)
+    expect(result.nextReviewDate).toBe(expectedReviewDate(3))
+    expect(result.items.find((item) => item.id === created.item.id)).toMatchObject({ status: 'done', aiState: 'ready', reviewRound: 1 })
+    const itemFile = await readFile(join(workspaceRoot, created.item.file), 'utf8')
+    expect(itemFile).toContain('status: done')
+    expect(itemFile).toContain('review_round: 1')
+    expect(itemFile).toContain(`next_review_date: ${result.nextReviewDate}`)
+    const sessionFile = join(workspaceRoot, 'sessions', `${new Date().toISOString().slice(0, 10)}-study-${created.item.id}.md`)
+    const session = await readFile(sessionFile, 'utf8')
+    expect(session).toContain('## Review')
+    expect(session).toContain('known: 0')
+    expect(session).toContain('learning: 1')
+    expect(session).toContain('unknown: 0')
+    expect(session).toContain('unanswered: 0')
+    expect(session).toContain('复盘是基于练习结果重新解释主题')
+    expect(session).toContain('q001: 表达不完整')
+    expect(session).toContain('需要继续练习术语解释')
+    expect(session).toContain('q001')
+    expect(session).toContain('## Retrospective')
+  })
+
+  test('completes learning review with zero quiz attempts', async () => {
+    const workspace = await loadWorkspace()
+    const created = await workspace.createWorkspaceBoardItem({
+      kind: 'learning',
+      title: '无答题复盘',
+      status: 'doing',
+      priority: 2
+    })
+
+    const result = await workspace.completeLearningReview({
+      kind: 'learning',
+      id: created.item.id,
+      recallText: '没有答题记录时，先用自己的话记录当前理解。',
+      diagnoses: [],
+      notes: '先记录一次手动复盘'
+    })
+
+    expect(result.ok).toBe(true)
+    expect(result.reviewRound).toBe(1)
+    expect(result.nextReviewDate).toBe(expectedReviewDate(1))
+    const sessionFile = join(workspaceRoot, 'sessions', `${new Date().toISOString().slice(0, 10)}-study-${created.item.id}.md`)
+    const session = await readFile(sessionFile, 'utf8')
+    expect(session).toContain('total_answered: 0')
+    expect(session).toContain('known: 0')
+    expect(session).toContain('learning: 0')
+    expect(session).toContain('unknown: 0')
+    expect(session).toContain('先记录一次手动复盘')
+  })
+
+  test('schedules all-known reviews by current review round', async () => {
+    const workspace = await loadWorkspace()
+    const created = await workspace.createWorkspaceBoardItem({
+      kind: 'learning',
+      title: '全熟练复盘',
+      status: 'doing',
+      priority: 2
+    })
+    await workspace.createLearningQuizCard({ kind: 'learning', id: created.item.id, question: '熟练题', answer: 'A', source: '测试' })
+    await workspace.saveLearningQuizAttempt({ kind: 'learning', id: created.item.id, cardId: 'q001', level: 'known', userAnswer: 'A' })
+
+    const first = await workspace.completeLearningReview({ kind: 'learning', id: created.item.id, recallText: '第一次主动回忆', diagnoses: [] })
+    const second = await workspace.completeLearningReview({ kind: 'learning', id: created.item.id, recallText: '第二次主动回忆', diagnoses: [] })
+    const third = await workspace.completeLearningReview({ kind: 'learning', id: created.item.id, recallText: '第三次主动回忆', diagnoses: [] })
+
+    expect(first.nextReviewDate).toBe(expectedReviewDate(7))
+    expect(second.nextReviewDate).toBe(expectedReviewDate(7))
+    expect(third.nextReviewDate).toBe(expectedReviewDate(14))
   })
 })

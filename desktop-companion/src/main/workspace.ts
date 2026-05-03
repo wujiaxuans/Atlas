@@ -115,6 +115,48 @@ export interface SaveLearningQuizAttemptResult {
   cards: LearningQuizCard[]
 }
 
+export interface CompleteLearningReviewInput {
+  kind: 'learning'
+  id: string
+  recallText: string
+  diagnoses: ReviewDiagnosis[]
+  notes?: string
+}
+
+export interface ReviewDiagnosis {
+  cardId: string
+  reason: string
+}
+
+export interface LearningReviewStats {
+  known: number
+  learning: number
+  unknown: number
+  unanswered: number
+}
+
+export type LearningReviewStatus = 'ready' | 'not_ready' | 'no_quiz_cards' | 'no_attempts'
+
+export interface LearningReviewResult {
+  ok: boolean
+  status: LearningReviewStatus
+  reviewRound: number
+  nextReviewDate: string
+  stats: LearningReviewStats
+  weakCards: LearningQuizCard[]
+  reviewMarkdown: string
+  error?: string
+}
+
+export interface CompleteLearningReviewResult {
+  ok: boolean
+  items: WorkspaceBoardItem[]
+  reviewRound: number
+  nextReviewDate: string
+  summary: string
+  error?: string
+}
+
 interface BoardItemCommonInput {
   kind: WorkspaceBoardKind
   title: string
@@ -631,6 +673,102 @@ export async function saveLearningQuizAttempt(input: SaveLearningQuizAttemptInpu
     card: cards.find((card) => card.id === input.cardId),
     cards
   }
+}
+
+export async function getLearningReview(input: { kind: 'learning'; id: string }): Promise<LearningReviewResult> {
+  if (input.kind !== 'learning') throw new Error('Only learning reviews are supported')
+  const context = await readWorkspaceBoardGenerationContext('learning', input.id)
+  const currentRound = Number(await readFrontmatterValue(context.item.file, 'review_round')) || 0
+  const cards = parseLearningQuizCards(context.detailMarkdown, context.sessionMarkdown)
+  const stats = buildLearningReviewStats(cards)
+  const weakCards = learningReviewWeakCards(cards)
+  const nextReviewDate = nextReviewDateForReviewState(currentRound, stats)
+  const reviewMarkdown = extractMarkdownSection(context.sessionMarkdown, 'Review')
+
+  if (context.item.aiState !== 'ready') {
+    return {
+      ok: false,
+      status: 'not_ready',
+      reviewRound: currentRound,
+      nextReviewDate,
+      stats,
+      weakCards,
+      reviewMarkdown,
+      error: '先完成学习内容生成'
+    }
+  }
+
+  if (!cards.length) {
+    return {
+      ok: false,
+      status: 'no_quiz_cards',
+      reviewRound: currentRound,
+      nextReviewDate,
+      stats,
+      weakCards,
+      reviewMarkdown,
+      error: '先进入 Quiz 生成/创建闪卡'
+    }
+  }
+
+  return {
+    ok: true,
+    status: hasLearningReviewAttempts(stats) ? 'ready' : 'no_attempts',
+    reviewRound: currentRound,
+    nextReviewDate,
+    stats,
+    weakCards,
+    reviewMarkdown
+  }
+}
+
+export async function completeLearningReview(input: CompleteLearningReviewInput): Promise<CompleteLearningReviewResult> {
+  if (input.kind !== 'learning') throw new Error('Only learning reviews are supported')
+  const recallText = input.recallText.trim()
+  if (!recallText) throw new Error('Recall text is required')
+
+  const context = await readWorkspaceBoardGenerationContext('learning', input.id)
+  const currentRound = Number(await readFrontmatterValue(context.item.file, 'review_round')) || 0
+  const reviewRound = currentRound + 1
+  const cards = parseLearningQuizCards(context.detailMarkdown, context.sessionMarkdown)
+  const stats = buildLearningReviewStats(cards)
+  const weakCards = learningReviewWeakCards(cards)
+  const nextReviewDate = nextReviewDateForReviewState(currentRound, stats)
+  const notes = input.notes?.trim() || ''
+  const completedAt = new Date().toISOString()
+  const diagnoses = input.diagnoses.map((diagnosis) => ({
+    cardId: diagnosis.cardId.trim(),
+    reason: diagnosis.reason.trim()
+  })).filter((diagnosis) => diagnosis.cardId && diagnosis.reason)
+  const summary = buildReviewSummary(stats, weakCards.length)
+  const sessionMarkdown = updateMarkdownFrontmatterField(
+    replaceMarkdownSection(
+      replaceMarkdownSection(context.sessionMarkdown, 'Review', formatReviewSection({
+        completedAt,
+        reviewRound,
+        nextReviewDate,
+        recallText,
+        diagnoses,
+        notes,
+        stats,
+        weakCards
+      })),
+      'Retrospective',
+      summary
+    ),
+    'updated_at',
+    completedAt
+  )
+
+  await writeWorkspaceMarkdown(context.session.file, sessionMarkdown)
+  await touchSessionRow({ id: context.session.id, file: context.session.file }, completedAt)
+  await patchWorkspaceItemFile(context.item.file, {
+    review_round: String(reviewRound),
+    next_review_date: nextReviewDate
+  })
+  await updateWorkspaceBoardItem('learning', input.id, { status: 'done', aiState: 'ready' })
+  const items = await listWorkspaceBoard('learning')
+  return { ok: true, items, reviewRound, nextReviewDate, summary }
 }
 
 export async function appendActiveSessionTurn(input: WorkspaceSessionLookup & {
@@ -1194,6 +1332,109 @@ function replaceFrontmatterField(content: string, key: string, value: string): s
     : `${block.trimEnd()}\n${key}: ${value}\n`
 
   return content.replace(frontmatter[0], `---\n${nextBlock.trimEnd()}\n---`)
+}
+
+function replaceMarkdownSection(markdown: string, heading: string, body: string): string {
+  const next = `## ${heading}\n\n${body.trimEnd()}\n`
+  const lines = markdown.split(/\r?\n/)
+  const start = lines.findIndex((line) => line.trim() === `## ${heading}`)
+  if (start >= 0) {
+    const end = lines.findIndex((line, index) => index > start && line.startsWith('## '))
+    const before = lines.slice(0, start).join('\n').trimEnd()
+    const after = end >= 0 ? lines.slice(end).join('\n').trimStart() : ''
+    return [before, next.trimEnd(), after].filter(Boolean).join('\n\n')
+  }
+  return `${markdown.trimEnd()}\n\n${next}`
+}
+
+function extractMarkdownSection(markdown: string, heading: string): string {
+  const lines = markdown.split(/\r?\n/)
+  const start = lines.findIndex((line) => line.trim() === `## ${heading}`)
+  if (start < 0) return `## ${heading}\n`
+  const end = lines.findIndex((line, index) => index > start && line.startsWith('## '))
+  return lines.slice(start, end >= 0 ? end : undefined).join('\n').trimEnd()
+}
+
+function buildLearningReviewStats(cards: LearningQuizCard[]): LearningReviewStats {
+  const attempted = cards.filter((card) => Boolean(card.answeredAt))
+  return {
+    known: attempted.filter((card) => card.level === 'known').length,
+    learning: attempted.filter((card) => card.level === 'learning').length,
+    unknown: attempted.filter((card) => card.level === 'unknown').length,
+    unanswered: cards.length - attempted.length
+  }
+}
+
+function learningReviewWeakCards(cards: LearningQuizCard[]): LearningQuizCard[] {
+  return cards.filter((card) => !card.answeredAt || card.level === 'learning' || card.level === 'unknown')
+}
+
+function hasLearningReviewAttempts(stats: LearningReviewStats): boolean {
+  return stats.known + stats.learning + stats.unknown > 0
+}
+
+function nextReviewDateForReviewState(currentRound: number, stats: LearningReviewStats): string {
+  const days = nextReviewIntervalDays(currentRound, stats)
+  const date = new Date()
+  date.setDate(date.getDate() + days)
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${date.getFullYear()}-${month}-${day}`
+}
+
+function nextReviewIntervalDays(currentRound: number, stats: LearningReviewStats): number {
+  if (!hasLearningReviewAttempts(stats)) return 1
+  if (stats.unknown > 0 || stats.unanswered > 0) return 1
+  if (stats.learning > 0) return 3
+  return currentRound < 2 ? 7 : 14
+}
+
+function buildReviewSummary(
+  stats: LearningReviewStats,
+  weakCount: number
+): string {
+  const total = stats.known + stats.learning + stats.unknown
+  if (total === 0) return '本轮复盘未记录 Quiz 答题；已保存主动回忆和备注，并安排下一次复盘。'
+  return `本轮完成 ${total} 张 Quiz：熟练 ${stats.known}，了解 ${stats.learning}，不懂 ${stats.unknown}，未作答 ${stats.unanswered}；薄弱卡片 ${weakCount} 张。`
+}
+
+function formatReviewSection(input: {
+  completedAt: string
+  reviewRound: number
+  nextReviewDate: string
+  recallText: string
+  diagnoses: ReviewDiagnosis[]
+  notes: string
+  stats: LearningReviewStats
+  weakCards: LearningQuizCard[]
+}): string {
+  const total = input.stats.known + input.stats.learning + input.stats.unknown
+  const weakCards = input.weakCards.length
+    ? input.weakCards.map((card) => `- ${card.id} [${card.level}] ${card.question}`).join('\n')
+    : '- none'
+  const diagnoses = input.diagnoses.length
+    ? input.diagnoses.map((diagnosis) => `- ${diagnosis.cardId}: ${diagnosis.reason}`).join('\n')
+    : '- none'
+  return [
+    `completed_at: ${input.completedAt}`,
+    `review_round: ${input.reviewRound}`,
+    `next_review_date: ${input.nextReviewDate}`,
+    `total_answered: ${total}`,
+    `known: ${input.stats.known}`,
+    `learning: ${input.stats.learning}`,
+    `unknown: ${input.stats.unknown}`,
+    `unanswered: ${input.stats.unanswered}`,
+    '',
+    'active_recall:',
+    input.recallText || '-',
+    `notes: ${input.notes || '-'}`,
+    '',
+    'diagnoses:',
+    diagnoses,
+    '',
+    'weak_cards:',
+    weakCards
+  ].join('\n')
 }
 
 async function createInitialSession(

@@ -98,11 +98,14 @@ function extractSection(markdown: string, heading: string): string {
 }
 
 function replaceSection(markdown: string, heading: string, body: string): string {
-  const escaped = heading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const pattern = new RegExp(`(^|\\n)## ${escaped}[ \\t]*\\r?\\n+[\\s\\S]*?(?=\\r?\\n## |$)`)
   const next = `## ${heading}\n\n${body.trimEnd()}\n`
-  if (pattern.test(markdown)) {
-    return markdown.replace(pattern, (_match, prefix) => `${prefix}${next.trimEnd()}`)
+  const lines = markdown.split(/\r?\n/)
+  const start = lines.findIndex((line) => line.trim() === `## ${heading}`)
+  if (start >= 0) {
+    const end = lines.findIndex((line, index) => index > start && line.startsWith('## '))
+    const before = lines.slice(0, start).join('\n').trimEnd()
+    const after = end >= 0 ? lines.slice(end).join('\n').trimStart() : ''
+    return [before, next.trimEnd(), after].filter(Boolean).join('\n\n')
   }
   return `${markdown.trimEnd()}\n\n${next}`
 }
