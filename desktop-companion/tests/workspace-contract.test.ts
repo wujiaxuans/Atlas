@@ -1,0 +1,200 @@
+import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
+import { tmpdir } from 'node:os'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+
+let tempRoot = ''
+let workspaceRoot = ''
+let userDataRoot = ''
+let failNextBoardWrite = false
+
+async function loadWorkspace() {
+  vi.resetModules()
+  vi.doMock('fs/promises', async () => {
+    const actual = await vi.importActual<typeof import('fs/promises')>('fs/promises')
+    return {
+      ...actual,
+      writeFile: async (path: Parameters<typeof actual.writeFile>[0], data: Parameters<typeof actual.writeFile>[1], options?: Parameters<typeof actual.writeFile>[2]) => {
+        if (failNextBoardWrite && String(path).endsWith(join('learning', 'BOARD.md'))) {
+          failNextBoardWrite = false
+          throw new Error('mock board write failed')
+        }
+        return actual.writeFile(path, data, options)
+      }
+    }
+  })
+  vi.doMock('electron', () => ({
+    app: {
+      getAppPath: () => tempRoot,
+      getPath: (name: string) => {
+        if (name !== 'userData') throw new Error(`unexpected app path: ${name}`)
+        return userDataRoot
+      }
+    },
+    dialog: {},
+    shell: { openPath: vi.fn() }
+  }))
+
+  await mkdir(userDataRoot, { recursive: true })
+  await writeFile(
+    join(userDataRoot, 'atlas-settings.json'),
+    JSON.stringify({ workspacePath: workspaceRoot }),
+    'utf8'
+  )
+
+  return import('../src/main/workspace.ts')
+}
+
+beforeEach(async () => {
+  tempRoot = await vi.fn(async () => '').mockImplementation(async () => {
+    const { mkdtemp } = await import('node:fs/promises')
+    return mkdtemp(join(tmpdir(), 'atlas-workspace-test-'))
+  })()
+  workspaceRoot = join(tempRoot, 'workspace')
+  userDataRoot = join(tempRoot, 'userData')
+  failNextBoardWrite = false
+  await mkdir(workspaceRoot, { recursive: true })
+})
+
+afterEach(async () => {
+  vi.doUnmock('electron')
+  vi.doUnmock('fs/promises')
+  if (tempRoot) await rm(tempRoot, { recursive: true, force: true })
+})
+
+describe('workspace board contract', () => {
+  test('creates a learning item without work_dir and keeps ai_state visible', async () => {
+    const workspace = await loadWorkspace()
+
+    const result = await workspace.createWorkspaceBoardItem({
+      kind: 'learning',
+      title: '中文 Markdown 表格',
+      status: 'todo',
+      priority: 2,
+      content: '学习目标',
+      materials: '资料 A | 资料 B'
+    })
+
+    expect(result.item.aiState).toBe('generating')
+    expect(result.item.kind).toBe('learning')
+    const itemFile = await readFile(join(workspaceRoot, result.item.file), 'utf8')
+    expect(itemFile).not.toContain('work_dir:')
+    expect(itemFile).toContain('review_round: 0')
+
+    const board = await readFile(join(workspaceRoot, 'learning', 'BOARD.md'), 'utf8')
+    expect(board).toContain('| l001 | 中文 Markdown 表格 | todo | 2 | generating |')
+  })
+
+  test('requires workDir for work items and writes it to task frontmatter', async () => {
+    const workspace = await loadWorkspace()
+
+    await expect(workspace.createWorkspaceBoardItem({
+      kind: 'work',
+      title: '办公任务',
+      status: 'doing',
+      priority: 1,
+      content: '交付说明',
+      materials: 'E:/legacy-should-not-be-workdir'
+    })).rejects.toThrow('workDir is required')
+
+    const result = await workspace.createWorkspaceBoardItem({
+      kind: 'work',
+      title: '办公任务',
+      status: 'doing',
+      priority: 1,
+      content: '交付说明',
+      workDir: 'E:/tx_AIProduct/desktop-companion'
+    })
+
+    const taskFile = await readFile(join(workspaceRoot, result.item.file), 'utf8')
+    expect(taskFile).toContain('work_dir: "E:/tx_AIProduct/desktop-companion"')
+    expect(taskFile).not.toContain('E:/legacy-should-not-be-workdir')
+  })
+
+  test('rolls back item files when session creation fails mid-transaction', async () => {
+    const workspace = await loadWorkspace()
+    await writeFile(join(workspaceRoot, 'sessions'), 'not a directory', 'utf8')
+
+    await expect(workspace.createWorkspaceBoardItem({
+      kind: 'learning',
+      title: '需要回滚',
+      status: 'todo',
+      priority: 3
+    })).rejects.toThrow()
+
+    await expect(stat(join(workspaceRoot, 'learning', 'l001.md'))).rejects.toThrow()
+    await expect(readFile(join(workspaceRoot, 'learning', 'BOARD.md'), 'utf8')).rejects.toThrow()
+  })
+
+  test('restores sessions index when board write fails after session creation', async () => {
+    const workspace = await loadWorkspace()
+    await mkdir(join(workspaceRoot, 'learning', 'BOARD.md'), { recursive: true })
+
+    await expect(workspace.createWorkspaceBoardItem({
+      kind: 'learning',
+      title: '索引回滚',
+      status: 'todo',
+      priority: 3
+    })).rejects.toThrow()
+
+    const sessionIndex = await readFile(join(workspaceRoot, 'sessions', 'INDEX.md'), 'utf8')
+    expect(sessionIndex).not.toContain('| s001 |')
+    await expect(stat(join(workspaceRoot, 'sessions', `${new Date().toISOString().slice(0, 10)}-study-l001.md`))).rejects.toThrow()
+  })
+
+  test('restores existing board and session rows when later board write fails', async () => {
+    const workspace = await loadWorkspace()
+    const existing = await workspace.createWorkspaceBoardItem({
+      kind: 'learning',
+      title: '既有学习项',
+      status: 'todo',
+      priority: 2
+    })
+    const originalBoard = await readFile(join(workspaceRoot, 'learning', 'BOARD.md'), 'utf8')
+    const originalSessions = await readFile(join(workspaceRoot, 'sessions', 'INDEX.md'), 'utf8')
+    failNextBoardWrite = true
+
+    await expect(workspace.createWorkspaceBoardItem({
+      kind: 'learning',
+      title: '失败新学习项',
+      status: 'todo',
+      priority: 3
+    })).rejects.toThrow()
+
+    expect(await readFile(join(workspaceRoot, 'learning', 'BOARD.md'), 'utf8')).toBe(originalBoard)
+    expect(await readFile(join(workspaceRoot, 'sessions', 'INDEX.md'), 'utf8')).toBe(originalSessions)
+    await expect(stat(join(workspaceRoot, 'learning', 'l002.md'))).rejects.toThrow()
+    await expect(stat(join(workspaceRoot, 'sessions', `${new Date().toISOString().slice(0, 10)}-study-l002.md`))).rejects.toThrow()
+    expect(existing.item.id).toBe('l001')
+  })
+
+  test('updates ai_state through board service without patching unsupported states', async () => {
+    const workspace = await loadWorkspace()
+    const created = await workspace.createWorkspaceBoardItem({
+      kind: 'learning',
+      title: '状态更新',
+      status: 'todo',
+      priority: 3
+    })
+
+    const items = await workspace.updateWorkspaceBoardItem('learning', created.item.id, { aiState: 'ready' })
+
+    expect(items.find((item) => item.id === created.item.id)?.aiState).toBe('ready')
+    const board = await readFile(join(workspaceRoot, 'learning', 'BOARD.md'), 'utf8')
+    expect(board).toContain('| l001 | 状态更新 | todo | 3 | ready |')
+  })
+
+  test('default workspace template contains no live generated board rows', async () => {
+    const defaultWorkspace = resolve(__dirname, '..', '..', 'default-workspace')
+    const learningBoard = await readFile(join(defaultWorkspace, 'learning', 'BOARD.md'), 'utf8')
+    const sessionsIndex = await readFile(join(defaultWorkspace, 'sessions', 'INDEX.md'), 'utf8')
+    const learningFiles = await readdir(join(defaultWorkspace, 'learning'))
+    const sessionFiles = await readdir(join(defaultWorkspace, 'sessions'))
+
+    expect(learningBoard).not.toMatch(/\| l\d+/)
+    expect(learningBoard).not.toMatch(/\|.*\| generating \|/)
+    expect(sessionsIndex).not.toMatch(/\| s\d+ \| study /)
+    expect(learningFiles.filter((name) => /^l\d+\.md$/.test(name))).toEqual([])
+    expect(sessionFiles.filter((name) => /-study-l\d+\.md$/.test(name))).toEqual([])
+  })
+})

@@ -1,7 +1,7 @@
 import { app, dialog, shell } from 'electron'
 import { execFile } from 'child_process'
 import { readFileSync } from 'fs'
-import { mkdir, readdir, readFile, stat, writeFile } from 'fs/promises'
+import { mkdir, readdir, readFile, rm, stat, writeFile } from 'fs/promises'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'path'
 import { promisify } from 'util'
 import {
@@ -47,13 +47,43 @@ export interface WorkspaceBoardItem extends WorkspaceTask {
   reviewRound?: number
 }
 
-export interface CreateWorkspaceBoardItemInput {
+export type CreateWorkspaceBoardItemInput = {
+  kind: 'learning'
+  title: string
+  status: 'todo' | 'doing'
+  priority: number
+  content?: string
+  materials?: string
+} | {
+  kind: 'work'
+  title: string
+  status: 'todo' | 'doing'
+  priority: number
+  workDir: string
+  content?: string
+}
+
+export interface WorkspaceBoardGenerationContext {
+  item: WorkspaceBoardItem
+  session: WorkspaceSession
+  sessionMarkdown: string
+  detailMarkdown: string
+}
+
+export interface WorkspaceBoardItemDetail {
+  item: WorkspaceBoardItem
+  detailMarkdown: string
+  sessionMarkdown: string
+}
+
+interface BoardItemCommonInput {
   kind: WorkspaceBoardKind
   title: string
   status: 'todo' | 'doing'
   priority: number
   content?: string
   materials?: string
+  workDir?: string
 }
 
 export interface UpdateWorkspaceBoardItemInput {
@@ -132,7 +162,7 @@ const settingsDefaults: WorkspaceSettings = {
   claudeCliPath: 'auto-detect',
   claudeEnv: '系统环境变量',
   claudeVariables: '',
-  claudeModel: 'sonnet'
+  claudeModel: 'default'
 }
 
 function assertBoardKind(kind: WorkspaceBoardKind): void {
@@ -440,6 +470,41 @@ export async function readActiveSessionTimeline(input: WorkspaceSessionLookup): 
   }
 }
 
+export async function readWorkspaceBoardGenerationContext(
+  kind: WorkspaceBoardKind,
+  id: string
+): Promise<WorkspaceBoardGenerationContext> {
+  assertBoardKind(kind)
+  const item = (await listWorkspaceBoard(kind)).find((candidate) => candidate.id === id)
+  if (!item) throw new Error(`Board item not found: ${id}`)
+
+  const sessionLookup: WorkspaceSessionLookup = {
+    kind: kind === 'learning' ? 'learn' : 'office',
+    parentId: id
+  }
+  const sessionRow = await findSessionRow(sessionLookup)
+  if (!sessionRow?.file) throw new Error(`Active session not found for board item: ${id}`)
+
+  return {
+    item,
+    session: rowToWorkspaceSession(sessionRow),
+    sessionMarkdown: await readWorkspaceMarkdown(sessionRow.file),
+    detailMarkdown: await readWorkspaceMarkdown(item.file)
+  }
+}
+
+export async function readWorkspaceBoardItemDetail(
+  kind: WorkspaceBoardKind,
+  id: string
+): Promise<WorkspaceBoardItemDetail> {
+  const context = await readWorkspaceBoardGenerationContext(kind, id)
+  return {
+    item: context.item,
+    detailMarkdown: context.detailMarkdown,
+    sessionMarkdown: context.sessionMarkdown
+  }
+}
+
 export async function appendActiveSessionTurn(input: WorkspaceSessionLookup & {
   userText: string
   assistantText: string
@@ -506,13 +571,17 @@ export async function createWorkspaceBoardItem(input: CreateWorkspaceBoardItemIn
   const title = input.title.trim()
   if (!title) throw new Error('Board item title is required')
   if (input.status !== 'todo' && input.status !== 'doing') throw new Error('Board item status must be todo or doing')
+  if (input.kind === 'work' && !input.workDir?.trim()) throw new Error('workDir is required for work board items')
 
+  const boardPath = getBoardPath(input.kind)
+  const boardExisted = await isExistingFile(boardPath)
   const rows = await readBoardRows(input.kind)
+  const originalBoardRows = rows.map((row) => ({ ...row }))
   const id = nextBoardItemId(input.kind, rows)
   const now = new Date().toISOString()
   const dir = getBoardDir(input.kind)
   const file = `${dir}/${id}.md`
-  const summary = buildBoardSummary(input.kind, input.content, input.materials)
+  const summary = buildBoardSummary(input)
   const nextAction = input.kind === 'learning' ? '确认学习范围' : '确认交付范围'
   const row = {
     id,
@@ -525,13 +594,21 @@ export async function createWorkspaceBoardItem(input: CreateWorkspaceBoardItemIn
     file
   }
 
-  await writeWorkspaceItemFile(input, id, file, now, summary, nextAction)
-  const session = await createInitialSession(input, id, title, now)
-  await patchWorkspaceItemFile(file, {
-    latest_active_session_id: session.id
-  })
-  rows.push(row)
-  await writeBoardRows(input.kind, rows)
+  let session: { id: string; file: string } | undefined
+  const originalSessionRows = await readSessionRows()
+
+  try {
+    await writeWorkspaceItemFile(input, id, file, now, summary, nextAction)
+    session = await createInitialSession(input, id, title, now)
+    await patchWorkspaceItemFile(file, {
+      latest_active_session_id: session.id
+    })
+    rows.push(row)
+    await writeBoardRows(input.kind, rows)
+  } catch (error) {
+    await rollbackCreatedBoardItem(input.kind, file, session?.file, originalSessionRows, originalBoardRows, boardExisted)
+    throw error
+  }
 
   const items = await listWorkspaceBoard(input.kind)
   return {
@@ -546,7 +623,9 @@ export async function createWorkspaceBoardItem(input: CreateWorkspaceBoardItemIn
       summary,
       priority: clampPriority(input.priority),
       aiState: 'generating',
-      file
+      file,
+      workDir: input.kind === 'work' ? input.workDir.trim() : undefined,
+      reviewRound: input.kind === 'learning' ? 0 : undefined
     },
     items
   }
@@ -697,6 +776,14 @@ async function readBoardRows(kind: WorkspaceBoardKind): Promise<Record<string, s
   }
 }
 
+async function isExistingFile(path: string): Promise<boolean> {
+  try {
+    return (await stat(path)).isFile()
+  } catch {
+    return false
+  }
+}
+
 function nextBoardItemId(kind: WorkspaceBoardKind, rows: Record<string, string>[]): string {
   const prefix = kind === 'learning' ? 'l' : 't'
   const maxId = rows.reduce((max, row) => {
@@ -762,24 +849,41 @@ ${subject}。只承载**${itemLabel}级**工作单元,不承载小目标,也不�
 `
 }
 
-function buildBoardSummary(kind: WorkspaceBoardKind, content?: string, materials?: string): string {
-  const body = content?.trim()
+function buildBoardSummary(input: BoardItemCommonInput): string {
+  const body = input.content?.trim()
   if (body) return body.slice(0, 180)
 
-  const materialText = materials?.trim()
+  const materialText = input.kind === 'learning' ? input.materials?.trim() : input.workDir?.trim()
   if (materialText) {
-    return kind === 'learning'
+    return input.kind === 'learning'
       ? `已记录资料：${materialText}。Claude 待生成学习详情与学习计划。`
       : `工作目录：${materialText}。Claude 待生成任务详情与阶段分析。`
   }
 
-  return kind === 'learning'
+  return input.kind === 'learning'
     ? 'Claude 待生成学习详情与学习计划。'
     : 'Claude 待生成任务详情与阶段分析。'
 }
 
+async function rollbackCreatedBoardItem(
+  kind: WorkspaceBoardKind,
+  itemFile: string,
+  sessionFile: string | undefined,
+  sessionRows: Record<string, string>[],
+  boardRows: Record<string, string>[],
+  boardExisted: boolean
+): Promise<void> {
+  await Promise.all([
+    rm(join(getWorkspaceRoot(), itemFile), { force: true }),
+    sessionFile ? rm(join(getWorkspaceRoot(), sessionFile), { force: true }) : Promise.resolve(),
+    rm(getBoardPath(kind), { recursive: true, force: true })
+  ])
+  if (boardExisted) await writeBoardRows(kind, boardRows)
+  await writeSessionRows(sessionRows)
+}
+
 async function writeWorkspaceItemFile(
-  input: CreateWorkspaceBoardItemInput,
+  input: BoardItemCommonInput,
   id: string,
   workspaceRelPath: string,
   now: string,
@@ -791,14 +895,15 @@ async function writeWorkspaceItemFile(
 
   const title = input.title.trim()
   const priority = clampPriority(input.priority)
-  const materials = input.materials?.trim() ?? ''
+  const materials = input.kind === 'learning' ? input.materials?.trim() ?? '' : ''
+  const workDir = input.kind === 'work' ? input.workDir?.trim() ?? '' : ''
   const content = input.content?.trim() ?? ''
 
   await writeFile(
     path,
     input.kind === 'learning'
       ? formatLearningItemMarkdown({ id, title, status: input.status, priority, now, materials, content, summary, nextAction })
-      : formatWorkItemMarkdown({ id, title, status: input.status, priority, now, workDir: materials, content, summary, nextAction }),
+      : formatWorkItemMarkdown({ id, title, status: input.status, priority, now, workDir, content, summary, nextAction }),
     'utf8'
   )
 }
@@ -964,7 +1069,7 @@ function replaceFrontmatterField(content: string, key: string, value: string): s
 }
 
 async function createInitialSession(
-  input: CreateWorkspaceBoardItemInput,
+  input: BoardItemCommonInput,
   itemId: string,
   title: string,
   now: string
@@ -993,7 +1098,7 @@ async function createInitialSession(
     item_id: input.kind === 'learning' ? itemId : '',
     task_id: input.kind === 'work' ? itemId : '',
     title,
-    parent_status: status,
+    parent_status: '',
     started_at: now,
     updated_at: now,
     file
@@ -1092,11 +1197,14 @@ async function writeSessionFile(data: {
   status: string
   file: string
   now: string
-  input: CreateWorkspaceBoardItemInput
+  input: BoardItemCommonInput
 }): Promise<void> {
   const path = join(getWorkspaceRoot(), data.file)
   await mkdir(dirname(path), { recursive: true })
   const materialsLabel = data.input.kind === 'learning' ? '学习资料' : '工作目录'
+  const materialsValue = data.input.kind === 'learning'
+    ? data.input.materials?.trim()
+    : data.input.workDir?.trim()
 
   await writeFile(
     path,
@@ -1115,7 +1223,7 @@ related_files: []
 
 - ${data.input.kind === 'learning' ? '学习内容' : '任务目标'}: ${data.title}
 - 优先级: ${clampPriority(data.input.priority)}
-- ${materialsLabel}: ${data.input.materials?.trim() || '未填写'}
+- ${materialsLabel}: ${materialsValue || '未填写'}
 - 状态: ${data.status}
 - 补充内容: ${data.input.content?.trim() || '未填写'}
 - trigger: create

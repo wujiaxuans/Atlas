@@ -1,0 +1,216 @@
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+
+let tempRoot = ''
+let workspaceRoot = ''
+let userDataRoot = ''
+let queryMock: ReturnType<typeof vi.fn>
+let onQuery: ((input: { prompt: string; options?: Record<string, unknown> }) => Promise<unknown[]> | unknown[]) | undefined
+
+async function loadModules() {
+  vi.resetModules()
+  queryMock = vi.fn((input: { prompt: string; options?: Record<string, unknown> }) => ({
+    async *[Symbol.asyncIterator]() {
+      const messages = await onQuery?.(input) ?? [
+        { type: 'result', subtype: 'success', result: 'ok', session_id: 'sdk-session-1' }
+      ]
+      for (const message of messages) yield message
+    },
+    interrupt: vi.fn()
+  }))
+  vi.doMock('@anthropic-ai/claude-agent-sdk', () => ({ query: queryMock }))
+  vi.doMock('electron', () => ({
+    app: {
+      getAppPath: () => tempRoot,
+      getPath: (name: string) => {
+        if (name !== 'userData') throw new Error(`unexpected app path: ${name}`)
+        return userDataRoot
+      }
+    },
+    dialog: {},
+    shell: { openPath: vi.fn() }
+  }))
+
+  await mkdir(userDataRoot, { recursive: true })
+  await writeSettings({ claudeModel: 'default' })
+
+  const workspace = await import('../src/main/workspace.ts')
+  const claude = await import('../src/main/claude.ts')
+  return { workspace, claude }
+}
+
+async function writeSettings(settings: Record<string, unknown>) {
+  await writeFile(
+    join(userDataRoot, 'atlas-settings.json'),
+    JSON.stringify({ workspacePath: workspaceRoot, claudeCliPath: 'claude', ...settings }),
+    'utf8'
+  )
+}
+
+beforeEach(async () => {
+  const { mkdtemp } = await import('node:fs/promises')
+  tempRoot = await mkdtemp(join(tmpdir(), 'atlas-claude-test-'))
+  workspaceRoot = join(tempRoot, 'workspace')
+  userDataRoot = join(tempRoot, 'userData')
+  onQuery = undefined
+  await mkdir(workspaceRoot, { recursive: true })
+})
+
+afterEach(async () => {
+  vi.doUnmock('@anthropic-ai/claude-agent-sdk')
+  vi.doUnmock('electron')
+  if (tempRoot) await rm(tempRoot, { recursive: true, force: true })
+})
+
+async function createLearningFixture(workspace: Awaited<ReturnType<typeof loadModules>>['workspace']) {
+  return workspace.createWorkspaceBoardItem({
+    kind: 'learning',
+    title: '首轮生成',
+    status: 'todo',
+    priority: 2
+  })
+}
+
+async function patchGeneratedSections(itemId: string, pendingQuestion = '') {
+  const itemFile = join(workspaceRoot, 'learning', `${itemId}.md`)
+  const sessionFile = join(workspaceRoot, 'sessions', `${new Date().toISOString().slice(0, 10)}-study-${itemId}.md`)
+  const item = await readFile(itemFile, 'utf8')
+  await writeFile(
+    itemFile,
+    item
+      .replace('Claude 待生成学习详情与学习计划。', 'SDK 已生成学习摘要，包含目标、掌握点、章节计划和复盘重点。')
+      .replace('- 待 Claude 生成', '- SDK 已生成掌握点一\n- SDK 已生成掌握点二\n- SDK 已生成掌握点三')
+      .replace('待开始，等待 Claude 补全学习计划。', '首轮生成已完成，后续按章节推进并记录复盘结果。')
+      .replace('确认学习范围', '阅读第一章并整理关键问题')
+      .replace('- 待 Claude 生成', '- 第一章：建立概念边界\n- 第二章：完成最小实践\n- 第三章：复盘薄弱点')
+      .replace('- 待 Claude 生成', '- 核心定义\n- 关键流程\n- 易错点')
+      .replace('- 待 Claude 生成', '- 未掌握概念\n- 实践卡点\n- 下次复盘日期'),
+    'utf8'
+  )
+  const session = await readFile(sessionFile, 'utf8')
+  await writeFile(
+    sessionFile,
+    session
+      .replace('<Claude 基于 Context 生成短期推进步骤>', '- SDK 已生成第一步：确认学习目标\n- SDK 已生成第二步：拆分章节计划\n- SDK 已生成第三步：准备 Quiz 和复盘重点')
+      .replace('## Pending Question\n', `## Pending Question\n${pendingQuestion}`),
+    'utf8'
+  )
+}
+
+async function patchSessionOnly(itemId: string) {
+  const sessionFile = join(workspaceRoot, 'sessions', `${new Date().toISOString().slice(0, 10)}-study-${itemId}.md`)
+  const session = await readFile(sessionFile, 'utf8')
+  await writeFile(
+    sessionFile,
+    session.replace('<Claude 基于 Context 生成短期推进步骤>', '- 只修改了 session'),
+    'utf8'
+  )
+}
+
+describe('Claude SDK generation state loop', () => {
+  test('marks board item ready when SDK modifies target markdown without active pending question', async () => {
+    const { workspace, claude } = await loadModules()
+    const created = await createLearningFixture(workspace)
+    onQuery = async () => {
+      await patchGeneratedSections(created.item.id)
+      return [{ type: 'result', subtype: 'success', result: 'ok', session_id: 'sdk-session-ready' }]
+    }
+
+    const result = await claude.generateWorkspaceBoardItem({ kind: 'learning', id: created.item.id })
+
+    expect(result.status).toBe('ready')
+    expect(result.sdkSessionId).toBe('sdk-session-ready')
+    expect(result.items.find((item) => item.id === created.item.id)?.aiState).toBe('ready')
+    expect(queryMock).toHaveBeenCalledOnce()
+  })
+
+  test('marks board item needs_reply when generated session has active Pending Question', async () => {
+    const { workspace, claude } = await loadModules()
+    const created = await createLearningFixture(workspace)
+    onQuery = async () => {
+      await patchGeneratedSections(created.item.id, 'status: active\nquestion: 你想先学哪部分？\n')
+      return [{ type: 'result', subtype: 'success', result: 'ok', session_id: 'sdk-session-question' }]
+    }
+
+    const result = await claude.generateWorkspaceBoardItem({ kind: 'learning', id: created.item.id })
+
+    expect(result.status).toBe('needs_reply')
+    expect(result.items.find((item) => item.id === created.item.id)?.aiState).toBe('needs_reply')
+  })
+
+  test('marks board item error when SDK returns text but does not modify files', async () => {
+    const { workspace, claude } = await loadModules()
+    const created = await createLearningFixture(workspace)
+    onQuery = () => [
+      { type: 'assistant', message: { content: [{ type: 'text', text: '我会生成计划。' }] }, session_id: 'sdk-session-text-only' },
+      { type: 'result', subtype: 'success', result: '我会生成计划。', session_id: 'sdk-session-text-only' }
+    ]
+
+    const result = await claude.generateWorkspaceBoardItem({ kind: 'learning', id: created.item.id })
+
+    expect(result.status).toBe('error')
+    expect(result.error).toContain('did not modify')
+    expect(result.items.find((item) => item.id === created.item.id)?.aiState).toBe('error')
+  })
+
+  test('marks board item error when SDK leaves detail placeholders intact', async () => {
+    const { workspace, claude } = await loadModules()
+    const created = await createLearningFixture(workspace)
+    onQuery = async () => {
+      await patchSessionOnly(created.item.id)
+      return [{ type: 'result', subtype: 'success', result: 'ok', session_id: 'sdk-session-placeholder' }]
+    }
+
+    const result = await claude.generateWorkspaceBoardItem({ kind: 'learning', id: created.item.id })
+
+    expect(result.status).toBe('error')
+    expect(result.error).toContain('required sections')
+    expect(result.items.find((item) => item.id === created.item.id)?.aiState).toBe('error')
+  })
+
+  test('passes custom model through SDK options', async () => {
+    const { workspace, claude } = await loadModules()
+    await writeSettings({ claudeModel: 'deepseek-v4-pro' })
+    const created = await createLearningFixture(workspace)
+    onQuery = async () => {
+      await patchGeneratedSections(created.item.id)
+      return [{ type: 'result', subtype: 'success', result: 'ok', session_id: 'sdk-session-model' }]
+    }
+
+    await claude.generateWorkspaceBoardItem({ kind: 'learning', id: created.item.id })
+
+    expect(queryMock.mock.calls[0][0].options.model).toBe('deepseek-v4-pro')
+    expect(queryMock.mock.calls[0][0].options.maxTurns).toBe(12)
+    expect(queryMock.mock.calls[0][0].prompt).toContain('不要先调用 Read')
+    expect(queryMock.mock.calls[0][0].prompt).toContain('不要联网')
+  })
+
+  test('does not leave board item generating when SDK rejects model', async () => {
+    const { workspace, claude } = await loadModules()
+    const created = await createLearningFixture(workspace)
+    onQuery = () => {
+      throw new Error('model rejected')
+    }
+
+    const result = await claude.generateWorkspaceBoardItem({ kind: 'learning', id: created.item.id })
+
+    expect(result.status).toBe('error')
+    expect(result.error).toContain('model rejected')
+    expect(result.items.find((item) => item.id === created.item.id)?.aiState).toBe('error')
+  })
+
+  test('uses result text only when assistant text is empty', async () => {
+    const { claude } = await loadModules()
+    onQuery = () => [
+      { type: 'assistant', message: { content: [{ type: 'text', text: 'OK' }] }, session_id: 'sdk-session-chat' },
+      { type: 'result', subtype: 'success', result: 'OK', session_id: 'sdk-session-chat' }
+    ]
+
+    const result = await claude.sendClaudeChat({ kind: 'daily', message: 'ping' })
+
+    expect(result.ok).toBe(true)
+    expect(result.text).toBe('OK')
+  })
+})

@@ -18,4 +18,3 @@
 
 | id | mode | item_id | task_id | title | parent_status | started_at | updated_at | file |
 |---|---|---|---|---|---|---|---|---|
-| s001 | daily |  |  | da |  | 2026-05-03T03:58:48.985Z | 2026-05-03T03:58:48.985Z | sessions/2026-05-03-daily-s001.md |

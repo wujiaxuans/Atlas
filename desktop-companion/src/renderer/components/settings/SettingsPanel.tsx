@@ -2,6 +2,10 @@ import { useEffect, useState } from 'react'
 
 type SettingsTab = 'profile' | 'config'
 type SaveStatus = 'idle' | 'detecting' | 'saving' | 'saved' | 'error'
+type ValidationState = {
+  status: 'untested' | 'testing' | 'ok' | 'error'
+  result?: ClaudeConfigValidationResult
+}
 
 const settingsDefaults: WorkspaceSettings = {
   onboardingCompleted: false,
@@ -17,13 +21,25 @@ const settingsDefaults: WorkspaceSettings = {
   claudeCliPath: 'auto-detect',
   claudeEnv: '系统环境变量',
   claudeVariables: '',
-  claudeModel: 'sonnet'
+  claudeModel: 'default'
 }
 
 const modelOptions = [
-  { value: 'sonnet', label: 'claude-sonnet-4-20250514' },
-  { value: 'opus', label: 'claude-opus-4-20250514' }
+  { value: 'default', label: 'default' },
+  { value: 'claude-sonnet-4-20250514', label: 'claude-sonnet-4-20250514' },
+  { value: 'claude-opus-4-20250514', label: 'claude-opus-4-20250514' },
+  { value: 'custom', label: 'custom' }
 ]
+
+const presetModels = new Set(modelOptions.filter((option) => option.value !== 'custom').map((option) => option.value))
+
+function modelPreset(value: string): string {
+  return presetModels.has(value) ? value : 'custom'
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
 
 function normalizeSettings(settings: Partial<WorkspaceSettings> | null | undefined): WorkspaceSettings {
   return {
@@ -49,6 +65,7 @@ export function SettingsPanel() {
   const [tab, setTab] = useState<SettingsTab>('profile')
   const [draft, setDraft] = useState<WorkspaceSettings>(settingsDefaults)
   const [status, setStatus] = useState<SaveStatus>('idle')
+  const [validation, setValidation] = useState<ValidationState>({ status: 'untested' })
   const requiredReady = Boolean(draft.chatStyle.trim() && draft.dailyAvgHours > 0)
 
   useEffect(() => {
@@ -70,7 +87,21 @@ export function SettingsPanel() {
 
   function update(key: keyof WorkspaceSettings, value: string | number) {
     setStatus('idle')
+    if (key === 'claudeCliPath' || key === 'claudeModel' || key === 'claudeVariables') {
+      setValidation({ status: 'untested' })
+    }
     setDraft((current) => ({ ...current, [key]: value }))
+  }
+
+  function updateModelPreset(value: string) {
+    setStatus('idle')
+    setValidation({ status: 'untested' })
+    setDraft((current) => ({
+      ...current,
+      claudeModel: value === 'custom'
+        ? presetModels.has(current.claudeModel) ? '' : current.claudeModel
+        : value
+    }))
   }
 
   async function detectClaude() {
@@ -97,6 +128,17 @@ export function SettingsPanel() {
       setStatus('saved')
     } catch {
       setStatus('error')
+    }
+  }
+
+  async function validateClaude() {
+    if (!window.electron) return
+    setValidation({ status: 'testing' })
+    try {
+      const result = await window.electron.validateClaudeConfig(draft)
+      setValidation({ status: result.ok ? 'ok' : 'error', result })
+    } catch (error) {
+      setValidation({ status: 'error', result: { ok: false, error: errorMessage(error) } })
     }
   }
 
@@ -185,12 +227,18 @@ export function SettingsPanel() {
                 </label>
                 <label className="settings-field">
                   <span>Claude 模型</span>
-                  <select value={draft.claudeModel} onChange={(event) => update('claudeModel', event.target.value)}>
+                  <select value={modelPreset(draft.claudeModel)} onChange={(event) => updateModelPreset(event.target.value)}>
                     {modelOptions.map((option) => (
                       <option key={option.value} value={option.value}>{option.label}</option>
                     ))}
                   </select>
                 </label>
+                {modelPreset(draft.claudeModel) === 'custom' && (
+                  <label className="settings-field">
+                    <span>自定义模型</span>
+                    <input value={draft.claudeModel} placeholder="例如 deepseek-v4-pro" onChange={(event) => update('claudeModel', event.target.value)} />
+                  </label>
+                )}
                 <label className="settings-field span-2">
                   <span>Claude 环境设置</span>
                   <input value={draft.claudeEnv} onChange={(event) => update('claudeEnv', event.target.value)} />
@@ -205,7 +253,7 @@ export function SettingsPanel() {
                 </label>
                 <div className="settings-config-card">
                   <div>
-                    <strong>自动检测</strong>
+                    <strong>Runtime</strong>
                     <span>{draft.claudeAvailable ? draft.claudeDetectedPath || 'Claude CLI 已配置' : 'CLI / 环境变量 / 可用模型'}</span>
                   </div>
                   <button onClick={detectClaude} disabled={status === 'detecting'}>
@@ -214,10 +262,18 @@ export function SettingsPanel() {
                 </div>
                 <div className="settings-config-card">
                   <div>
-                    <strong>Workspace 管理</strong>
-                    <span>多 workspace 切换是 P2，此处先保留入口</span>
+                    <strong>测试连接</strong>
+                    <span>
+                      {validation.status === 'testing'
+                        ? 'SDK query testing'
+                        : validation.status === 'ok'
+                          ? `${validation.result?.resolvedPath || 'resolved'} / ${validation.result?.model || 'default'} / ${validation.result?.sdkSessionId || 'session ok'}`
+                          : validation.status === 'error'
+                            ? validation.result?.error || '测试失败'
+                            : '未验证'}
+                    </span>
                   </div>
-                  <button>管理</button>
+                  <button onClick={validateClaude} disabled={validation.status === 'testing'}>{validation.status === 'testing' ? '测试中' : '测试连接'}</button>
                 </div>
               </div>
             )}

@@ -6,7 +6,7 @@ import type {
   WorkspaceSessionLookup,
   WorkspaceSettings
 } from './workspace'
-import type { ClaudeChatInput } from './claude'
+import type { ClaudeChatInput, GenerateWorkspaceBoardItemInput } from './claude'
 
 const boardKinds = new Set<WorkspaceBoardKind>(['learning', 'work'])
 const pathKinds = new Set<WorkspacePathKind>(['file', 'folder', 'both'])
@@ -68,8 +68,20 @@ export function normalizeBoardCreateInput(input: unknown): CreateWorkspaceBoardI
     status: status as CreateWorkspaceBoardItemInput['status'],
     priority: Math.max(1, Math.min(5, Math.round(finiteNumber(data.priority, 3)))),
     content: limitedString(data.content, 20000),
-    materials: limitedString(data.materials, 20000)
+    ...(data.kind === 'learning'
+      ? { materials: limitedString(data.materials, 20000) }
+      : { workDir: limitedString(data.workDir, 1000) })
+  } as CreateWorkspaceBoardItemInput
+}
+
+export function normalizeBoardGenerationInput(input: unknown): GenerateWorkspaceBoardItemInput {
+  const data = asRecord(input)
+  if (!isWorkspaceBoardKind(data.kind)) {
+    throw new Error(`Unknown board kind: ${String(data.kind)}`)
   }
+  const id = limitedString(data.id, 200)
+  if (!id) throw new Error('Board item id is required')
+  return { kind: data.kind, id }
 }
 
 export function normalizeBoardUpdateInput(input: unknown): UpdateWorkspaceBoardItemInput {

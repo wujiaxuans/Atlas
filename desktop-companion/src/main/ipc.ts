@@ -16,9 +16,10 @@ import {
   setWindowPosition,
   type OverlayWindowKind
 } from './window-manager'
-import { sendClaudeChat } from './claude'
+import { generateWorkspaceBoardItem, sendClaudeChat, validateClaudeConfig } from './claude'
 import {
   isWorkspaceBoardKind,
+  normalizeBoardGenerationInput,
   normalizeBoardCreateInput,
   normalizeBoardUpdateInput,
   normalizeClaudeChatInput,
@@ -35,6 +36,7 @@ import {
   detectClaudeConfig,
   listDailySessions,
   readActiveSessionTimeline,
+  readWorkspaceBoardItemDetail,
   listWorkspaceBoard,
   listWorkspaceFiles,
   listWorkspaceTasks,
@@ -80,6 +82,12 @@ export function registerIpcHandlers(): void {
     return listWorkspaceBoard(kind)
   })
   ipcMain.handle('workspace:create-board-item', (_e, input) => createWorkspaceBoardItem(normalizeBoardCreateInput(input)))
+  ipcMain.handle('workspace:generate-board-item', (_e, input) => generateWorkspaceBoardItem(normalizeBoardGenerationInput(input)))
+  ipcMain.handle('workspace:retry-board-generation', (_e, input) => generateWorkspaceBoardItem(normalizeBoardGenerationInput(input)))
+  ipcMain.handle('workspace:read-board-item-detail', (_e, input) => {
+    const request = normalizeBoardGenerationInput(input)
+    return readWorkspaceBoardItemDetail(request.kind, request.id)
+  })
   ipcMain.handle('workspace:update-board-item', (_e, kind, id, patch) => {
     if (!isWorkspaceBoardKind(kind)) throw new Error(`Unknown board kind: ${String(kind)}`)
     if (typeof id !== 'string' || !id.trim()) throw new Error('Board item id is required')
@@ -94,6 +102,10 @@ export function registerIpcHandlers(): void {
     ...normalizeSettingsInput(settings)
   }))
   ipcMain.handle('workspace:detect-claude', () => detectClaudeConfig())
+  ipcMain.handle('workspace:validate-claude-config', async (_e, settings) => validateClaudeConfig({
+    ...await readWorkspaceSettings(),
+    ...normalizeSettingsInput(settings)
+  }))
   ipcMain.handle('workspace:list-file-organize-rules', () => readFileOrganizeRules())
   ipcMain.handle('workspace:save-file-organize-rules', (_e, rules) => saveFileOrganizeRules(rules))
   ipcMain.handle('workspace:open-path', (_e, path) => {

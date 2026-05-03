@@ -30,18 +30,47 @@ declare global {
     reviewRound?: number
   }
 
-  interface WorkspaceBoardCreateInput {
-    kind: WorkspaceBoardKind
+  type WorkspaceBoardCreateInput = {
+    kind: 'learning'
     title: string
     status: 'todo' | 'doing'
     priority: number
     content?: string
     materials?: string
+  } | {
+    kind: 'work'
+    title: string
+    status: 'todo' | 'doing'
+    priority: number
+    workDir: string
+    content?: string
   }
 
   interface WorkspaceBoardCreateResult {
     item: WorkspaceBoardItem
     items: WorkspaceBoardItem[]
+  }
+
+  interface WorkspaceBoardGenerationResult {
+    status: 'generating' | 'needs_reply' | 'ready' | 'error'
+    items: WorkspaceBoardItem[]
+    text?: string
+    error?: string
+    sdkSessionId?: string
+  }
+
+  interface WorkspaceBoardItemDetail {
+    item: WorkspaceBoardItem
+    detailMarkdown: string
+    sessionMarkdown: string
+  }
+
+  interface ClaudeConfigValidationResult {
+    ok: boolean
+    resolvedPath?: string
+    model?: string
+    sdkSessionId?: string
+    error?: string
   }
 
   interface WorkspaceSession {
@@ -134,6 +163,9 @@ declare global {
       listWorkspaceTasks: () => Promise<WorkspaceTask[]>
       listWorkspaceBoard: (kind: WorkspaceBoardKind) => Promise<WorkspaceBoardItem[]>
       createWorkspaceBoardItem: (input: WorkspaceBoardCreateInput) => Promise<WorkspaceBoardCreateResult>
+      generateWorkspaceBoardItem: (input: { kind: WorkspaceBoardKind; id: string }) => Promise<WorkspaceBoardGenerationResult>
+      retryWorkspaceBoardGeneration: (input: { kind: WorkspaceBoardKind; id: string }) => Promise<WorkspaceBoardGenerationResult>
+      readWorkspaceBoardItemDetail: (input: { kind: WorkspaceBoardKind; id: string }) => Promise<WorkspaceBoardItemDetail>
       updateWorkspaceBoardItem: (kind: WorkspaceBoardKind, id: string, patch: Partial<Pick<WorkspaceBoardItem, 'status' | 'priority' | 'aiState'>>) => Promise<WorkspaceBoardItem[]>
       listDailySessions: () => Promise<WorkspaceSession[]>
       createDailySession: (input: { message: string }) => Promise<CreateDailySessionResult>
@@ -141,6 +173,7 @@ declare global {
       getWorkspaceSettings: () => Promise<WorkspaceSettings>
       saveWorkspaceSettings: (settings: WorkspaceSettings) => Promise<WorkspaceSettings>
       detectClaudeConfig: () => Promise<WorkspaceSettings>
+      validateClaudeConfig: (settings: WorkspaceSettings) => Promise<ClaudeConfigValidationResult>
       listFileOrganizeRules: () => Promise<FileOrganizeRule[]>
       saveFileOrganizeRules: (rules: FileOrganizeRule[]) => Promise<FileOrganizeRule[]>
       openWorkspacePath: (path: string) => Promise<string>

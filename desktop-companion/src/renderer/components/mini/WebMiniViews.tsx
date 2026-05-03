@@ -53,6 +53,36 @@ type SettingsDraft = {
   claudeDetectedPath?: string;
 };
 
+type ValidationState = {
+  status: 'untested' | 'testing' | 'ok' | 'error';
+  result?: ClaudeConfigValidationResult;
+};
+
+const presetModels = new Set(['default', 'claude-sonnet-4-20250514', 'claude-opus-4-20250514']);
+
+function modelPreset(value: string): string {
+  return presetModels.has(value) ? value : 'custom';
+}
+
+function updateDraftModel(draft: SettingsDraft, preset: string): SettingsDraft {
+  if (preset === 'custom') {
+    return { ...draft, claudeModel: presetModels.has(draft.claudeModel) ? '' : draft.claudeModel };
+  }
+  return { ...draft, claudeModel: preset };
+}
+
+function parseEnvError(value: string): string {
+  const lines = value.split(/\r?\n/);
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index].trim();
+    if (!line || line.startsWith('#')) continue;
+    const equals = line.indexOf('=');
+    const key = line.slice(0, equals).trim();
+    if (equals <= 0 || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) return `第 ${index + 1} 行需要 KEY=value`;
+  }
+  return '';
+}
+
 function isOverlayWindow(): boolean {
   return new URLSearchParams(window.location.search).has('overlay');
 }
@@ -91,6 +121,10 @@ function toLearningItem(item: WorkspaceBoardItem): LearningItem {
     workDir: item.workDir,
     reviewRound: item.reviewRound ?? 0,
   };
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 function boardKindFromWorkFlag(isWork: boolean): WorkspaceBoardKind {
@@ -442,6 +476,26 @@ export function LearningBoardWindow({ onClose, position, onPositionChange, kind 
     setSelected((current) => current ? next.find((item) => item.id === current.id) ?? null : current);
   }
 
+  function triggerBoardGeneration(itemId: string, retry = false) {
+    if (!window.electron) return;
+
+    setItems(prev => prev.map(item => item.id === itemId ? { ...item, aiState: 'generating' } : item));
+    setSelected(prev => prev?.id === itemId ? { ...prev, aiState: 'generating' } : prev);
+    const request = { kind: boardKind, id: itemId };
+    const generation = retry
+      ? window.electron.retryWorkspaceBoardGeneration(request)
+      : window.electron.generateWorkspaceBoardItem(request);
+
+    void generation
+      .then((result) => {
+        replaceBoardItems(result.items);
+        if (result.status === 'error') {
+          setError(`${retry ? '重试生成失败' : '生成首轮内容失败'}：${result.error || 'unknown_error'}`);
+        }
+      })
+      .catch((error) => setError(`${retry ? '重试生成失败' : '生成首轮内容失败'}：${errorMessage(error)}`));
+  }
+
   const handleWindowDragStart = (e: React.PointerEvent) => {
     if (isOverlayWindow()) return;
     if ((e.target as HTMLElement).closest('button')) return;
@@ -518,17 +572,27 @@ export function LearningBoardWindow({ onClose, position, onPositionChange, kind 
       setLoading(true);
       setError(null);
       try {
-        const result = await window.electron.createWorkspaceBoardItem({
-          kind: boardKind,
-          title,
-          status: createDraft.status,
-          priority: createDraft.priority,
-          content: createDraft.content,
-          materials,
-        });
+        const result = await window.electron.createWorkspaceBoardItem(isWork
+          ? {
+              kind: 'work',
+              title,
+              status: createDraft.status,
+              priority: createDraft.priority,
+              content: createDraft.content,
+              workDir: materials,
+            }
+          : {
+              kind: 'learning',
+              title,
+              status: createDraft.status,
+              priority: createDraft.priority,
+              content: createDraft.content,
+              materials,
+            });
         replaceBoardItems(result.items);
         setSelected(toLearningItem(result.item));
         setCreateDraft(null);
+        triggerBoardGeneration(result.item.id);
       } catch {
         setError(isWork ? '创建任务失败' : '创建学习项失败');
       } finally {
@@ -801,6 +865,13 @@ export function LearningBoardWindow({ onClose, position, onPositionChange, kind 
                 </div>
               )}
             </div>
+            {selected.aiState === 'error' && (
+              <div className="board-create-actions">
+                <button type="button" className="primary" onClick={() => triggerBoardGeneration(selected.id, true)}>
+                  重试生成
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -826,13 +897,14 @@ const settingsDefaults: SettingsDraft = {
   claudeCliPath: 'auto-detect',
   claudeEnv: '系统环境变量',
   claudeVariables: '',
-  claudeModel: 'sonnet',
+  claudeModel: 'default',
 };
 
 export function SettingsWindow({ onClose, position, onPositionChange }: any) {
   const [tab, setTab] = useState<'profile' | 'config'>('profile');
   const [draft, setDraft] = useState<SettingsDraft>(settingsDefaults);
   const [status, setStatus] = useState<'idle' | 'detecting' | 'saving' | 'saved' | 'error'>('idle');
+  const [validation, setValidation] = useState<ValidationState>({ status: 'untested' });
   const windowDragRef = useRef({
     active: false,
     startX: 0,
@@ -861,7 +933,16 @@ export function SettingsWindow({ onClose, position, onPositionChange }: any) {
 
   const update = (key: keyof SettingsDraft, value: string | number) => {
     setStatus('idle');
+    if (key === 'claudeCliPath' || key === 'claudeModel' || key === 'claudeVariables') {
+      setValidation({ status: 'untested' });
+    }
     setDraft(prev => ({ ...prev, [key]: value }));
+  };
+
+  const updateModelPreset = (value: string) => {
+    setStatus('idle');
+    setValidation({ status: 'untested' });
+    setDraft(prev => updateDraftModel(prev, value));
   };
 
   const detectClaude = async () => {
@@ -873,6 +954,23 @@ export function SettingsWindow({ onClose, position, onPositionChange }: any) {
       setStatus('idle');
     } catch {
       setStatus('error');
+    }
+  };
+
+  const validateClaude = async () => {
+    if (!window.electron) return;
+    const envError = parseEnvError(draft.claudeVariables);
+    if (envError) {
+      setValidation({ status: 'error', result: { ok: false, error: envError } });
+      return;
+    }
+
+    setValidation({ status: 'testing' });
+    try {
+      const result = await window.electron.validateClaudeConfig(draft);
+      setValidation({ status: result.ok ? 'ok' : 'error', result });
+    } catch (error) {
+      setValidation({ status: 'error', result: { ok: false, error: errorMessage(error) } });
     }
   };
 
@@ -1002,21 +1100,32 @@ export function SettingsWindow({ onClose, position, onPositionChange }: any) {
                 <span>Workspace 路径</span>
                 <input value={draft.workspacePath} onChange={(e) => update('workspacePath', e.target.value)} />
               </label>
-              <label className="settings-field">
-                <span>Claude CLI 路径</span>
+              <div className="settings-config-card">
+                <div>
+                  <strong>Runtime</strong>
+                  <span>{draft.claudeAvailable ? draft.claudeDetectedPath || 'Claude CLI 已配置' : 'CLI path / SDK runtime'}</span>
+                </div>
+                <button onClick={detectClaude} disabled={status === 'detecting'}>{status === 'detecting' ? '检测中' : '自动检测'}</button>
+              </div>
+              <label className="settings-field span-2">
+                <span>Claude CLI path</span>
                 <input value={draft.claudeCliPath} onChange={(e) => update('claudeCliPath', e.target.value)} />
               </label>
               <label className="settings-field">
-                <span>Claude 模型</span>
-                <select value={draft.claudeModel} onChange={(e) => update('claudeModel', e.target.value)}>
-                  <option value="sonnet">claude-sonnet-4-20250514</option>
-                  <option value="opus">claude-opus-4-20250514</option>
+                <span>Model preset</span>
+                <select value={modelPreset(draft.claudeModel)} onChange={(e) => updateModelPreset(e.target.value)}>
+                  <option value="default">default</option>
+                  <option value="claude-sonnet-4-20250514">claude-sonnet-4-20250514</option>
+                  <option value="claude-opus-4-20250514">claude-opus-4-20250514</option>
+                  <option value="custom">custom</option>
                 </select>
               </label>
-              <label className="settings-field span-2">
-                <span>Claude 环境设置</span>
-                <input value={draft.claudeEnv} onChange={(e) => update('claudeEnv', e.target.value)} />
-              </label>
+              {modelPreset(draft.claudeModel) === 'custom' && (
+                <label className="settings-field">
+                  <span>Custom model</span>
+                  <input value={draft.claudeModel} placeholder="例如 deepseek-v4-pro" onChange={(e) => update('claudeModel', e.target.value)} />
+                </label>
+              )}
               <label className="settings-field span-2">
                 <span>Claude 自定义环境变量</span>
                 <textarea value={draft.claudeVariables}
@@ -1025,17 +1134,20 @@ export function SettingsWindow({ onClose, position, onPositionChange }: any) {
               </label>
               <div className="settings-config-card">
                 <div>
-                  <strong>自动检测</strong>
-                  <span>{draft.claudeAvailable ? draft.claudeDetectedPath || 'Claude CLI 已配置' : 'CLI / 环境变量 / 可用模型'}</span>
+                  <strong>测试连接</strong>
+                  <span>
+                    {validation.status === 'testing'
+                      ? 'SDK query testing'
+                      : validation.status === 'ok'
+                        ? `${validation.result?.resolvedPath || 'resolved'} / ${validation.result?.model || 'default'} / ${validation.result?.sdkSessionId || 'session ok'}`
+                        : validation.status === 'error'
+                          ? validation.result?.error || '测试失败'
+                          : '未验证'}
+                  </span>
                 </div>
-                <button onClick={detectClaude} disabled={status === 'detecting'}>{status === 'detecting' ? '检测中' : '重新检测'}</button>
-              </div>
-              <div className="settings-config-card">
-                <div>
-                  <strong>Workspace 管理</strong>
-                  <span>多 workspace 切换是 P2，此处先保留入口</span>
-                </div>
-                <button>管理</button>
+                <button onClick={validateClaude} disabled={validation.status === 'testing'}>
+                  {validation.status === 'testing' ? '测试中' : '测试连接'}
+                </button>
               </div>
             </div>
           )}

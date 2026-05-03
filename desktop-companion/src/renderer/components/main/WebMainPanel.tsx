@@ -191,6 +191,10 @@ function priorityNumber(priority: string | number): number {
   return Number.isFinite(parsed) ? parsed : 3;
 }
 
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 function officeProfile(item: any) {
   const title = item?.title || '当前任务';
 
@@ -869,6 +873,17 @@ function WorkPage({ kind, onOpenBoard }: any) {
     setActive((id) => next.some((item) => item.id === id) ? id : next[0]?.id || '');
   }
 
+  function triggerBoardGeneration(itemId: string) {
+    if (!window.electron) return;
+    setItems((list) => list.map((item) => item.id === itemId ? { ...item, ai: 'generating', updated: todayStamp() } : item));
+    void window.electron.generateWorkspaceBoardItem({ kind: boardKind, id: itemId })
+      .then((result) => {
+        replaceBoardItems(result.items);
+        if (result.status === 'error') setError(`生成首轮内容失败：${result.error || 'unknown_error'}`);
+      })
+      .catch((error) => setError(`生成首轮内容失败：${errorMessage(error)}`));
+  }
+
   function completeCurrent() {
     if (!current) return;
     setItems((list) => list.map((item) => item.id === current.id ? { ...item, status: 'done', ai: 'ready', updated: todayStamp() } : item));
@@ -901,18 +916,28 @@ function WorkPage({ kind, onOpenBoard }: any) {
       setLoading(true);
       setError(null);
       try {
-        const result = await window.electron.createWorkspaceBoardItem({
-          kind: boardKind,
-          title: createDraft.title.trim(),
-          status: createDraft.status,
-          priority: priorityNumber(createDraft.priority),
-          content: createDraft.content,
-          materials: createDraft.materials,
-        });
+        const result = await window.electron.createWorkspaceBoardItem(isLearn
+          ? {
+              kind: 'learning',
+              title: createDraft.title.trim(),
+              status: createDraft.status,
+              priority: priorityNumber(createDraft.priority),
+              content: createDraft.content,
+              materials: createDraft.materials,
+            }
+          : {
+              kind: 'work',
+              title: createDraft.title.trim(),
+              status: createDraft.status,
+              priority: priorityNumber(createDraft.priority),
+              content: createDraft.content,
+              workDir: createDraft.materials.trim(),
+            });
         replaceBoardItems(result.items);
         setActive(result.item.id);
         setTab('对话');
         setCreateDraft(null);
+        triggerBoardGeneration(result.item.id);
       } catch {
         setError(isLearn ? '创建学习项失败' : '创建任务失败');
       } finally {
@@ -1375,9 +1400,70 @@ function FlashcardQuiz({ item, profile }: any) {
   );
 }
 
+function stripFrontmatter(markdown: string): string {
+  return markdown.replace(/^---\s*[\s\S]*?\s*---\s*/, '').trim();
+}
+
+function markdownSection(markdown: string, heading: string): string {
+  const body = stripFrontmatter(markdown);
+  const escaped = heading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return body.match(new RegExp(`## ${escaped}\\s*\\n+([\\s\\S]*?)(?=\\n## |$)`))?.[1]?.trim() || '';
+}
+
+function markdownSubsection(section: string, heading: string): string {
+  const escaped = heading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return section.match(new RegExp(`### ${escaped}\\s*\\n+([\\s\\S]*?)(?=\\n### |$)`))?.[1]?.trim() || '';
+}
+
+function MarkdownValue({ value, fallback }: { value?: string; fallback: React.ReactNode }) {
+  const text = value?.trim();
+  if (!text) return <div className="mp2-doc-list">{fallback}</div>;
+
+  return (
+    <div className="mp2-doc-list">
+      {text.split(/\r?\n/).filter(Boolean).map((line, index) => {
+        const clean = line.replace(/^[-*]\s+/, '').replace(/^\d+\.\s+/, '');
+        return <span key={`${clean}-${index}`}>{clean}</span>;
+      })}
+    </div>
+  );
+}
+
 function DocPane({ tab, kind, item }: any) {
   const isLearnView = kind === 'learn';
   const profile: any = isLearnView ? learningProfile(item) : officeProfile(item);
+  const [detail, setDetail] = useState<WorkspaceBoardItemDetail | null>(null);
+  const [detailError, setDetailError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isLearnView || !item?.id || !window.electron) return;
+    let cancelled = false;
+    setDetailError(null);
+
+    window.electron.readWorkspaceBoardItemDetail({ kind: 'learning', id: item.id })
+      .then((next) => {
+        if (!cancelled) setDetail(next);
+      })
+      .catch(() => {
+        if (!cancelled) setDetailError('读取学习详情失败');
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isLearnView, item?.id, item?.ai]);
+
+  const learningDetail = detail ? markdownSection(detail.detailMarkdown, '学习详情') : '';
+  const learningPlan = detail ? markdownSection(detail.detailMarkdown, '学习计划') : '';
+  const goal = markdownSubsection(learningDetail, '学习目标');
+  const mastery = markdownSubsection(learningDetail, '预期掌握点');
+  const progress = markdownSubsection(learningDetail, '当前进度');
+  const nextAction = markdownSubsection(learningDetail, 'Next Action');
+  const summary = markdownSection(detail?.detailMarkdown || '', 'AI Summary');
+  const chapters = markdownSubsection(learningPlan, '章节计划');
+  const materials = markdownSubsection(learningPlan, '资料');
+  const quizScope = markdownSubsection(learningPlan, 'Quiz 范围');
+  const reviewFocus = markdownSubsection(learningPlan, '复盘重点');
 
   if (isLearnView && tab === 'Quiz') {
     return <FlashcardQuiz key={item?.id} item={item} profile={profile} />;
@@ -1386,32 +1472,31 @@ function DocPane({ tab, kind, item }: any) {
   if (isLearnView && tab === '学习详情') {
     return (
       <div className="mp2-doc">
+        {detailError && <div className="mp2-tree-empty is-error">{detailError}</div>}
         <div className="mp2-doc-grid">
           <section className="mp2-doc-block wide">
             <span className="mp2-doc-label">LEARNING GOAL</span>
             <h3>学习目标</h3>
-            <p>{profile.goal}</p>
+            {goal ? <p>{goal}</p> : <p>{profile.goal}</p>}
           </section>
           <section className="mp2-doc-block">
             <span className="mp2-doc-label">PROGRESS</span>
             <h3>当前进度</h3>
-            <p>{profile.progress}</p>
+            {progress ? <p>{progress}</p> : <p>{profile.progress}</p>}
           </section>
           <section className="mp2-doc-block">
             <span className="mp2-doc-label">NEXT ACTION</span>
             <h3>下一步</h3>
-            <p>{profile.next}</p>
+            {nextAction ? <p>{nextAction}</p> : <p>{profile.next}</p>}
           </section>
           <section className="mp2-doc-block wide">
             <span className="mp2-doc-label">MASTERY</span>
             <h3>预期掌握点</h3>
-            <div className="mp2-doc-list">
-              {profile.mastery.map((text: string) => <span key={text}>{text}</span>)}
-            </div>
+            <MarkdownValue value={mastery} fallback={profile.mastery.map((text: string) => <span key={text}>{text}</span>)} />
           </section>
           <section className="mp2-doc-block wide">
             <span className="mp2-doc-label">AI SUMMARY</span>
-            <p>{profile.summary}</p>
+            {summary ? <p>{summary}</p> : <p>{profile.summary}</p>}
           </section>
         </div>
       </div>
@@ -1421,33 +1506,32 @@ function DocPane({ tab, kind, item }: any) {
   if (isLearnView && tab === '学习计划') {
     return (
       <div className="mp2-doc">
+        {detailError && <div className="mp2-tree-empty is-error">{detailError}</div>}
         <section className="mp2-doc-block wide">
           <span className="mp2-doc-label">CHAPTER PLAN</span>
           <h3>章节计划</h3>
-          <div className="mp2-doc-list">
-            {profile.chapters.map((chapter: any) => (
-              <span className="mp2-doc-row" key={chapter.name}>
-                {chapter.name}
-                <i className={`mp2-doc-state ${chapter.state}`}>{statusText(chapter.state)}</i>
-              </span>
-            ))}
-          </div>
+          <MarkdownValue value={chapters} fallback={profile.chapters.map((chapter: any) => (
+            <span className="mp2-doc-row" key={chapter.name}>
+              {chapter.name}
+              <i className={`mp2-doc-state ${chapter.state}`}>{statusText(chapter.state)}</i>
+            </span>
+          ))} />
         </section>
         <div className="mp2-doc-grid">
           <section className="mp2-doc-block">
             <span className="mp2-doc-label">MATERIALS</span>
             <h3>资料</h3>
-            <div className="mp2-doc-list">{profile.resources.map((text: string) => <span key={text}>{text}</span>)}</div>
+            <MarkdownValue value={materials} fallback={profile.resources.map((text: string) => <span key={text}>{text}</span>)} />
           </section>
           <section className="mp2-doc-block">
             <span className="mp2-doc-label">FLASHCARD SCOPE</span>
             <h3>闪卡范围</h3>
-            <div className="mp2-doc-list">{profile.flashScope.map((text: string) => <span key={text}>{text}</span>)}</div>
+            <MarkdownValue value={quizScope} fallback={profile.flashScope.map((text: string) => <span key={text}>{text}</span>)} />
           </section>
           <section className="mp2-doc-block wide">
             <span className="mp2-doc-label">REVIEW FOCUS</span>
             <h3>复盘重点</h3>
-            <div className="mp2-doc-list">{profile.reviewFocus.map((text: string) => <span key={text}>{text}</span>)}</div>
+            <MarkdownValue value={reviewFocus} fallback={profile.reviewFocus.map((text: string) => <span key={text}>{text}</span>)} />
           </section>
         </div>
       </div>
