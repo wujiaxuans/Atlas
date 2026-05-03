@@ -277,6 +277,7 @@ export interface CreateDailySessionResult {
 
 const VALID_AI_STATES = new Set(['idle', 'generating', 'needs_reply', 'ready', 'error'])
 const VALID_BOARD_KINDS = new Set(['learning', 'work'])
+const fileOrganizeApplyLocks = new Map<string, Promise<FileOrganizePlanResult>>()
 
 const settingsDefaults: WorkspaceSettings = {
   onboardingCompleted: false,
@@ -1882,9 +1883,23 @@ export async function writeFileOrganizePlan(plan: FileOrganizePlanResult): Promi
 }
 
 export async function applyFileOrganizePlan(input: ApplyFileOrganizePlanInput): Promise<FileOrganizePlanResult> {
+  const planId = input.planId.trim()
+  if (!planId) throw new Error('File organize plan id is required')
+  const running = fileOrganizeApplyLocks.get(planId)
+  if (running) return running
+
+  const promise = applyFileOrganizePlanUnlocked({ ...input, planId }).finally(() => {
+    if (fileOrganizeApplyLocks.get(planId) === promise) fileOrganizeApplyLocks.delete(planId)
+  })
+  fileOrganizeApplyLocks.set(planId, promise)
+  return promise
+}
+
+async function applyFileOrganizePlanUnlocked(input: ApplyFileOrganizePlanInput): Promise<FileOrganizePlanResult> {
   const plan = await readFileOrganizePlan()
   if (!plan) throw new Error('No file organize plan found')
   if (plan.planId !== input.planId) throw new Error('File organize plan id mismatch')
+  if (plan.status !== 'draft') return plan
 
   const targetDir = input.targetDir?.trim() || await chooseFileOrganizeTargetDir()
   if (!targetDir) return plan

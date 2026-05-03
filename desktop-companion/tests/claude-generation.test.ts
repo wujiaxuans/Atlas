@@ -9,6 +9,8 @@ let userDataRoot = ''
 let queryMock: ReturnType<typeof vi.fn>
 let onQuery: ((input: { prompt: string; options?: Record<string, unknown> }) => Promise<unknown[]> | unknown[]) | undefined
 let failNextFileIndexWrite = false
+let gateFirstOrganizeRename = false
+let organizeRenameCalls = 0
 
 async function loadModules() {
   vi.resetModules()
@@ -22,6 +24,15 @@ async function loadModules() {
           throw new Error('mock file index write failed')
         }
         return actual.writeFile(path, data, options)
+      },
+      rename: async (oldPath: Parameters<typeof actual.rename>[0], newPath: Parameters<typeof actual.rename>[1]) => {
+        if (gateFirstOrganizeRename && String(oldPath).endsWith('research.md')) {
+          organizeRenameCalls += 1
+          if (organizeRenameCalls === 1) {
+            await new Promise((resolve) => setTimeout(resolve, 25))
+          }
+        }
+        return actual.rename(oldPath, newPath)
       }
     }
   })
@@ -70,6 +81,8 @@ beforeEach(async () => {
   userDataRoot = join(tempRoot, 'userData')
   onQuery = undefined
   failNextFileIndexWrite = false
+  gateFirstOrganizeRename = false
+  organizeRenameCalls = 0
   await mkdir(workspaceRoot, { recursive: true })
 })
 
@@ -460,6 +473,41 @@ describe('Claude SDK generation state loop', () => {
     await expect(stat(join(targetDir, '研究资料', 'research.md'))).rejects.toThrow()
     expect(await readFile(join(workspaceRoot, 'files', 'INDEX.md'), 'utf8')).toBe(indexBefore)
     expect((await workspace.readFileOrganizePlan())?.status).toBe('draft')
+  })
+
+  test('serializes concurrent apply calls for the same file organize plan', async () => {
+    const { workspace } = await loadModules()
+    const sourceDir = join(tempRoot, 'source')
+    const targetDir = join(tempRoot, 'target')
+    await mkdir(sourceDir, { recursive: true })
+    await writeFile(join(sourceDir, 'research.md'), 'research', 'utf8')
+    await workspace.addWorkspacePathEntries([join(sourceDir, 'research.md')])
+    await workspace.writeFileOrganizePlan({
+      planId: 'plan-concurrent',
+      ruleId: 'type',
+      ruleName: '按文件类型',
+      status: 'draft',
+      generatedAt: '2026-05-03T10:00:00.000Z',
+      groups: [{ id: 'docs', name: '研究资料', reason: '研究和文档归档' }],
+      items: [{ fileId: 'f001', groupId: 'docs', reason: 'Markdown 研究记录' }],
+      errors: []
+    })
+    gateFirstOrganizeRename = true
+
+    const results = await Promise.all([
+      workspace.applyFileOrganizePlan({ planId: 'plan-concurrent', targetDir }),
+      workspace.applyFileOrganizePlan({ planId: 'plan-concurrent', targetDir })
+    ])
+
+    expect(results.map((result) => result.status)).toEqual(['applied', 'applied'])
+    expect(organizeRenameCalls).toBe(1)
+    expect(await readFile(join(targetDir, '研究资料', 'research.md'), 'utf8')).toBe('research')
+    await expect(stat(join(sourceDir, 'research.md'))).rejects.toThrow()
+    await expect(stat(join(targetDir, '研究资料', 'research-1.md'))).rejects.toThrow()
+    const files = await workspace.listWorkspaceFiles()
+    expect(files).toHaveLength(1)
+    expect(files[0]).toMatchObject({ id: 'f001', name: 'research.md', path: join(targetDir, '研究资料', 'research.md') })
+    expect((await workspace.readFileOrganizePlan())?.status).toBe('applied')
   })
 
   test('reply pending question clears active question and marks item ready', async () => {
