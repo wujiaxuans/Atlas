@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -298,6 +298,92 @@ describe('Claude SDK generation state loop', () => {
 
     expect(timeline.messages.filter((message) => message.role === 'user' && message.text === '今天整理一下')).toHaveLength(1)
     expect(timeline.messages.map((message) => message.text)).toContain('先列三件事。')
+  })
+
+  test('generates and persists a Claude file organize plan from strict JSON', async () => {
+    const { workspace, claude } = await loadModules()
+    const sourceDir = join(tempRoot, 'source')
+    await mkdir(sourceDir, { recursive: true })
+    await writeFile(join(sourceDir, 'research.md'), 'research', 'utf8')
+    await writeFile(join(sourceDir, 'logo.pdf'), 'pdf', 'utf8')
+    await workspace.addWorkspacePathEntries([join(sourceDir, 'research.md'), join(sourceDir, 'logo.pdf')])
+    onQuery = () => [
+      {
+        type: 'assistant',
+        message: {
+          content: [{
+            type: 'text',
+            text: JSON.stringify({
+              groups: [{ id: 'docs', name: '研究资料', reason: '研究和文档归档' }],
+              items: [
+                { fileId: 'f001', groupId: 'docs', reason: 'Markdown 研究记录' },
+                { fileId: 'f002', groupId: 'docs', reason: 'PDF 资料' }
+              ]
+            })
+          }]
+        },
+        session_id: 'sdk-file-plan'
+      }
+    ]
+
+    const result = await claude.generateFileOrganizePlan({ ruleId: 'type' })
+    const saved = await workspace.readFileOrganizePlan()
+
+    expect(result.ok).toBe(true)
+    expect(result.status).toBe('draft')
+    expect(result.sdkSessionId).toBe('sdk-file-plan')
+    expect(result.groups[0]).toMatchObject({ id: 'docs', name: '研究资料' })
+    expect(saved?.planId).toBe(result.planId)
+    expect(await readFile(join(workspaceRoot, 'files', 'ORGANIZE.md'), 'utf8')).toContain('"fileId": "f001"')
+    expect(queryMock.mock.calls[0][0].prompt).toContain('严格 JSON')
+    expect(queryMock.mock.calls[0][0].prompt).toContain('只整理 files/INDEX.md 登记的入口本身')
+  })
+
+  test('returns error for invalid Claude file organize JSON without changing file index', async () => {
+    const { workspace, claude } = await loadModules()
+    const sourceDir = join(tempRoot, 'source')
+    await mkdir(sourceDir, { recursive: true })
+    await writeFile(join(sourceDir, 'research.md'), 'research', 'utf8')
+    await workspace.addWorkspacePathEntries([join(sourceDir, 'research.md')])
+    const indexBefore = await readFile(join(workspaceRoot, 'files', 'INDEX.md'), 'utf8')
+    onQuery = () => [{ type: 'assistant', message: { content: [{ type: 'text', text: 'not json' }] }, session_id: 'sdk-file-error' }]
+
+    const result = await claude.generateFileOrganizePlan({ ruleId: 'type' })
+
+    expect(result.ok).toBe(false)
+    expect(result.status).toBe('error')
+    expect(result.error).toContain('valid JSON')
+    expect(await readFile(join(workspaceRoot, 'files', 'INDEX.md'), 'utf8')).toBe(indexBefore)
+  })
+
+  test('applies a persisted file organize plan and updates files index paths', async () => {
+    const { workspace } = await loadModules()
+    const sourceDir = join(tempRoot, 'source')
+    const targetDir = join(tempRoot, 'target')
+    await mkdir(sourceDir, { recursive: true })
+    await mkdir(join(targetDir, '研究资料'), { recursive: true })
+    await writeFile(join(sourceDir, 'research.md'), 'research', 'utf8')
+    await writeFile(join(targetDir, '研究资料', 'research.md'), 'existing', 'utf8')
+    await workspace.addWorkspacePathEntries([join(sourceDir, 'research.md')])
+    await workspace.writeFileOrganizePlan({
+      planId: 'plan-test',
+      ruleId: 'type',
+      ruleName: '按文件类型',
+      status: 'draft',
+      generatedAt: '2026-05-03T10:00:00.000Z',
+      groups: [{ id: 'docs', name: '研究资料', reason: '研究和文档归档' }],
+      items: [{ fileId: 'f001', groupId: 'docs', reason: 'Markdown 研究记录' }],
+      errors: []
+    })
+
+    const result = await workspace.applyFileOrganizePlan({ planId: 'plan-test', targetDir })
+
+    expect(result.status).toBe('applied')
+    expect(result.items[0]).toMatchObject({ fileId: 'f001', status: 'moved' })
+    expect(await stat(join(targetDir, '研究资料', 'research-1.md'))).toBeTruthy()
+    await expect(stat(join(sourceDir, 'research.md'))).rejects.toThrow()
+    const files = await workspace.listWorkspaceFiles()
+    expect(files[0]).toMatchObject({ id: 'f001', name: 'research-1.md', path: join(targetDir, '研究资料', 'research-1.md') })
   })
 
   test('reply pending question clears active question and marks item ready', async () => {

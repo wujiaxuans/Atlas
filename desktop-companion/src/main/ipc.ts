@@ -16,12 +16,14 @@ import {
   setWindowPosition,
   type OverlayWindowKind
 } from './window-manager'
-import { ensureLearningQuiz, generateWorkspaceBoardItem, replyPendingQuestion, sendClaudeChat, validateClaudeConfig } from './claude'
+import { ensureLearningQuiz, generateFileOrganizePlan, generateWorkspaceBoardItem, replyPendingQuestion, sendClaudeChat, validateClaudeConfig } from './claude'
 import {
   isWorkspaceBoardKind,
   normalizeCreateLearningQuizCardInput,
   normalizeCompleteLearningReviewInput,
   normalizeEnsureLearningQuizInput,
+  normalizeApplyFileOrganizePlanInput,
+  normalizeGenerateFileOrganizePlanInput,
   normalizeGetLearningReviewInput,
   normalizeBoardGenerationInput,
   normalizeBoardCreateInput,
@@ -37,6 +39,7 @@ import {
 import {
   addWorkspacePathEntries,
   addWorkspacePaths,
+  applyFileOrganizePlan,
   completeLearningReview,
   createDailySession,
   createLearningQuizCard,
@@ -45,6 +48,7 @@ import {
   getLearningReview,
   listDailySessions,
   readActiveSessionTimeline,
+  readFileOrganizePlan,
   readWorkspaceBoardItemDetail,
   listWorkspaceBoard,
   listWorkspaceFiles,
@@ -124,6 +128,9 @@ export function registerIpcHandlers(): void {
   }))
   ipcMain.handle('workspace:list-file-organize-rules', () => readFileOrganizeRules())
   ipcMain.handle('workspace:save-file-organize-rules', (_e, rules) => saveFileOrganizeRules(rules))
+  ipcMain.handle('workspace:generate-file-organize-plan', (_e, input) => generateFileOrganizePlan(normalizeGenerateFileOrganizePlanInput(input)))
+  ipcMain.handle('workspace:read-file-organize-plan', () => readFileOrganizePlan())
+  ipcMain.handle('workspace:apply-file-organize-plan', (_e, input) => applyFileOrganizePlan(normalizeApplyFileOrganizePlanInput(input)))
   ipcMain.handle('workspace:open-path', (_e, path) => {
     if (typeof path !== 'string' || !path.trim()) throw new Error('Path is required')
     return openWorkspacePath(path)

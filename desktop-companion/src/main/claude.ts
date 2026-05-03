@@ -7,10 +7,13 @@ import {
   appendActiveSessionAssistantTurn,
   getDefaultWorkspaceRoot,
   listWorkspaceBoard,
+  readFileOrganizeContext,
   readActiveSessionTimeline,
   readWorkspaceBoardGenerationContext,
   readWorkspaceSettings,
   updateWorkspaceBoardItem,
+  writeFileOrganizePlan,
+  type FileOrganizePlanResult,
   type WorkspaceBoardItem,
   type WorkspaceBoardKind,
   type WorkspaceSettings,
@@ -78,6 +81,10 @@ export interface EnsureLearningQuizResult {
   cards: LearningQuizCard[]
   error?: string
   sdkSessionId?: string
+}
+
+export interface GenerateFileOrganizePlanInput {
+  ruleId: string
 }
 
 export interface ClaudeConfigValidationResult {
@@ -186,6 +193,69 @@ export async function ensureLearningQuiz(input: EnsureLearningQuizInput): Promis
   })
   learningQuizEnsureLocks.set(lockKey, promise)
   return promise
+}
+
+export async function generateFileOrganizePlan(input: GenerateFileOrganizePlanInput): Promise<FileOrganizePlanResult> {
+  const context = await readFileOrganizeContext(input.ruleId)
+  const planId = `plan-${new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14)}`
+  const generatedAt = new Date().toISOString()
+
+  try {
+    const settings = await readWorkspaceSettings()
+    const sdk = await runClaudeSDKQuery(buildFileOrganizePrompt(context, settings), settings, 180000, 4)
+    const parsed = parseClaudeFileOrganizeJSON(sdk.text)
+    const groups = parsed.groups
+    const groupById = new Map(groups.map((group) => [group.id, group]))
+    const fileById = new Map(context.files.map((file) => [file.id, file]))
+    const items = parsed.items.map((item) => {
+      const file = fileById.get(item.fileId)
+      const group = item.groupId ? groupById.get(item.groupId) : undefined
+      return {
+        fileId: item.fileId,
+        fileName: file?.name || '',
+        currentPath: file?.path || '',
+        groupId: item.groupId,
+        groupName: group?.name,
+        reason: item.reason,
+        skipReason: item.skipReason,
+        status: item.skipReason ? 'skipped' as const : 'planned' as const
+      }
+    })
+    const plan = await writeFileOrganizePlan({
+      ok: true,
+      planId,
+      ruleId: context.rule.id,
+      ruleName: context.rule.name,
+      status: 'draft',
+      generatedAt,
+      groups,
+      items,
+      errors: [],
+      sdkSessionId: sdk.sdkSessionId
+    })
+    return plan
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    const plan = await writeFileOrganizePlan({
+      ok: false,
+      planId,
+      ruleId: context.rule.id,
+      ruleName: context.rule.name,
+      status: 'error',
+      generatedAt,
+      groups: [],
+      items: context.files.map((file) => ({
+        fileId: file.id,
+        fileName: file.name,
+        currentPath: file.path,
+        status: 'error',
+        error: message
+      })),
+      errors: [message],
+      error: message
+    })
+    return plan
+  }
 }
 
 async function ensureLearningQuizUnlocked(input: EnsureLearningQuizInput): Promise<EnsureLearningQuizResult> {
@@ -546,6 +616,106 @@ ${context.sessionMarkdown}
 - source 写明来自学习详情、学习计划或 session 摘要。
 - 完成后只回复一句 "DONE"。
 `
+}
+
+function buildFileOrganizePrompt(
+  context: Awaited<ReturnType<typeof readFileOrganizeContext>>,
+  settings: Awaited<ReturnType<typeof readWorkspaceSettings>>
+): string {
+  return `你是 Atlas 桌面助手，正在生成文件整理方案。
+
+用户偏好：
+- 输出语言：${settings.outputLanguage}
+- 对话风格：${settings.chatStyle}
+
+整理规则：
+- rule_id=${context.rule.id}
+- rule_name=${context.rule.name}
+- rule_prompt=${context.rule.prompt}
+
+整理范围：
+- 只整理 files/INDEX.md 登记的入口本身，不递归扫描目录。
+- Claude 只产出方案，不移动文件，不修改 files/INDEX.md。
+
+当前 files/INDEX.md：
+${context.indexMarkdown}
+
+当前文件入口 JSON：
+${JSON.stringify(context.files, null, 2)}
+
+必须只回复严格 JSON，不要 Markdown fence，不要解释。JSON 结构：
+{
+  "groups": [
+    { "id": "group-slug", "name": "分组目录名", "reason": "为什么这样分组" }
+  ],
+  "items": [
+    { "fileId": "f001", "groupId": "group-slug", "reason": "为什么放入该组" },
+    { "fileId": "f002", "skipReason": "为什么跳过" }
+  ]
+}
+
+约束：
+- 每个 files/INDEX.md 入口最多出现一次。
+- group id 只能使用小写字母、数字、短横线。
+- group name 会成为目标目录名，必须短且适合作为本地目录。
+- 如果信息不足以判断，就用 skipReason 跳过。
+`
+}
+
+function parseClaudeFileOrganizeJSON(text: string): {
+  groups: Array<{ id: string; name: string; reason: string }>
+  items: Array<{ fileId: string; groupId?: string; reason?: string; skipReason?: string }>
+} {
+  const raw = extractJSONText(text)
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    throw new Error('Claude did not return valid JSON for file organize plan')
+  }
+  if (typeof parsed !== 'object' || parsed === null) {
+    throw new Error('Claude did not return valid JSON object for file organize plan')
+  }
+  const data = parsed as {
+    groups?: unknown
+    items?: unknown
+  }
+  if (!Array.isArray(data.groups) || !Array.isArray(data.items)) {
+    throw new Error('Claude file organize JSON must include groups and items arrays')
+  }
+  const groups = data.groups.map((group) => {
+    const item = typeof group === 'object' && group !== null ? group as Record<string, unknown> : {}
+    return {
+      id: String(item.id || '').trim(),
+      name: String(item.name || '').trim(),
+      reason: String(item.reason || '').trim()
+    }
+  }).filter((group) => group.id && group.name)
+  const groupIds = new Set(groups.map((group) => group.id))
+  const items = data.items.map((entry) => {
+    const item = typeof entry === 'object' && entry !== null ? entry as Record<string, unknown> : {}
+    const fileId = String(item.fileId || item.id || '').trim()
+    const groupId = String(item.groupId || '').trim()
+    return {
+      fileId,
+      groupId: groupId && groupIds.has(groupId) ? groupId : undefined,
+      reason: typeof item.reason === 'string' ? item.reason.trim() : undefined,
+      skipReason: typeof item.skipReason === 'string' ? item.skipReason.trim() : undefined
+    }
+  }).filter((item) => item.fileId && (item.groupId || item.skipReason))
+  if (groups.length === 0 || items.length === 0) {
+    throw new Error('Claude file organize JSON did not contain valid groups/items')
+  }
+  return { groups, items }
+}
+
+function extractJSONText(text: string): string {
+  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/)?.[1]?.trim()
+  if (fenced) return fenced
+  const start = text.indexOf('{')
+  const end = text.lastIndexOf('}')
+  if (start >= 0 && end > start) return text.slice(start, end + 1)
+  return text.trim()
 }
 
 async function persistClaudeTurn(input: ClaudeChatInput, userText: string, assistantText: string): Promise<string | undefined> {

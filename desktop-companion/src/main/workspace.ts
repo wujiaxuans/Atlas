@@ -1,8 +1,8 @@
 import { app, dialog, shell } from 'electron'
 import { execFile } from 'child_process'
 import { cpSync, existsSync, mkdirSync, readFileSync } from 'fs'
-import { mkdir, readdir, readFile, rm, stat, writeFile } from 'fs/promises'
-import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'path'
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'fs/promises'
+import { basename, dirname, extname, isAbsolute, join, parse as parsePath, relative, resolve } from 'path'
 import { promisify } from 'util'
 import {
   appendTimelineEntries,
@@ -198,6 +198,54 @@ export interface FileOrganizeRule {
   prompt: string
 }
 
+export type FileOrganizePlanStatus = 'draft' | 'applied' | 'error'
+export type FileOrganizeItemStatus = 'planned' | 'skipped' | 'moved' | 'error'
+
+export interface FileOrganizePlanGroup {
+  id: string
+  name: string
+  reason: string
+}
+
+export interface FileOrganizePlanItem {
+  fileId: string
+  fileName: string
+  currentPath: string
+  groupId?: string
+  groupName?: string
+  targetPath?: string
+  reason?: string
+  skipReason?: string
+  error?: string
+  status: FileOrganizeItemStatus
+}
+
+export interface FileOrganizePlanResult {
+  ok: boolean
+  planId: string
+  ruleId: string
+  ruleName: string
+  status: FileOrganizePlanStatus
+  generatedAt: string
+  appliedAt?: string
+  groups: FileOrganizePlanGroup[]
+  items: FileOrganizePlanItem[]
+  errors: string[]
+  error?: string
+  sdkSessionId?: string
+}
+
+export interface ApplyFileOrganizePlanInput {
+  planId: string
+  targetDir?: string
+}
+
+export interface FileOrganizeContext {
+  rule: FileOrganizeRule
+  files: WorkspaceFile[]
+  indexMarkdown: string
+}
+
 export interface WorkspaceSession {
   id: string
   mode: 'daily' | 'study' | 'work'
@@ -311,6 +359,10 @@ function getFileShelfPath(): string {
 
 function getFilesIndexPath(): string {
   return join(getWorkspaceRoot(), 'files', 'INDEX.md')
+}
+
+function getFileOrganizePlanPath(): string {
+  return join(getWorkspaceRoot(), 'files', 'ORGANIZE.md')
 }
 
 function getLearningBoardPath(): string {
@@ -1790,6 +1842,234 @@ export async function saveFileOrganizeRules(input: unknown): Promise<FileOrganiz
   await mkdir(dirname(preferencesPath), { recursive: true })
   await writeFile(preferencesPath, nextContent, 'utf8')
   return rules
+}
+
+const builtinFileOrganizeRules: FileOrganizeRule[] = [
+  { id: 'type', name: '按文件类型', prompt: '按文档、设计稿、代码、PDF 等文件类型整理。' },
+  { id: 'business', name: '按业务分类', prompt: '按产品、设计、工程、研究等业务上下文整理。' }
+]
+
+export async function readFileOrganizeContext(ruleId: string): Promise<FileOrganizeContext> {
+  const files = await listWorkspaceFiles()
+  const rules = [...builtinFileOrganizeRules, ...await readFileOrganizeRules()]
+  const rule = rules.find((item) => item.id === ruleId) || rules[0]
+  if (!rule) throw new Error('File organize rule not found')
+
+  let indexMarkdown = ''
+  try {
+    indexMarkdown = await readFile(getFilesIndexPath(), 'utf8')
+  } catch {
+    indexMarkdown = ''
+  }
+
+  return { rule, files, indexMarkdown }
+}
+
+export async function readFileOrganizePlan(): Promise<FileOrganizePlanResult | null> {
+  try {
+    return normalizeFileOrganizePlan(JSON.parse(extractJsonBlock(await readFile(getFileOrganizePlanPath(), 'utf8'))))
+  } catch {
+    return null
+  }
+}
+
+export async function writeFileOrganizePlan(plan: FileOrganizePlanResult): Promise<FileOrganizePlanResult> {
+  const normalized = normalizeFileOrganizePlan(plan)
+  const path = getFileOrganizePlanPath()
+  await mkdir(dirname(path), { recursive: true })
+  await writeFile(path, formatFileOrganizePlanMarkdown(normalized), 'utf8')
+  return normalized
+}
+
+export async function applyFileOrganizePlan(input: ApplyFileOrganizePlanInput): Promise<FileOrganizePlanResult> {
+  const plan = await readFileOrganizePlan()
+  if (!plan) throw new Error('No file organize plan found')
+  if (plan.planId !== input.planId) throw new Error('File organize plan id mismatch')
+
+  const targetDir = input.targetDir?.trim() || await chooseFileOrganizeTargetDir()
+  if (!targetDir) return plan
+
+  const resolvedTarget = resolve(targetDir)
+  const rows = await readFileIndexRows()
+  const rowById = new Map(rows.map((row) => [row.id, row]))
+  const groupById = new Map(plan.groups.map((group) => [group.id, group]))
+  const nextItems: FileOrganizePlanItem[] = []
+  const errors: string[] = []
+
+  for (const item of plan.items) {
+    const row = rowById.get(item.fileId)
+    const group = item.groupId ? groupById.get(item.groupId) : undefined
+    const sourcePath = resolve(row?.path || item.currentPath || '')
+    const skipped = item.status === 'skipped' || item.skipReason || !item.groupId
+
+    if (skipped) {
+      nextItems.push({ ...item, status: 'skipped' })
+      continue
+    }
+    if (!row) {
+      nextItems.push({ ...item, status: 'error', error: 'File entry not found in files/INDEX.md' })
+      errors.push(`${item.fileId}: File entry not found`)
+      continue
+    }
+    if (!group) {
+      nextItems.push({ ...item, status: 'error', error: 'Target group not found' })
+      errors.push(`${item.fileId}: Target group not found`)
+      continue
+    }
+
+    try {
+      const info = await stat(sourcePath)
+      const groupDir = join(resolvedTarget, safePathSegment(group.name))
+      if (info.isDirectory() && isPathInside(groupDir, sourcePath)) {
+        throw new Error('Cannot move a folder into itself')
+      }
+      if (process.platform === 'win32' && parsePath(sourcePath).root.toLowerCase() !== parsePath(groupDir).root.toLowerCase()) {
+        throw new Error('Cross-drive moves are not supported')
+      }
+      await mkdir(groupDir, { recursive: true })
+      const targetPath = await uniqueTargetPath(groupDir, basename(sourcePath))
+      await rename(sourcePath, targetPath)
+      row.path = targetPath
+      row.name = basename(targetPath)
+      row.type = info.isDirectory() ? 'folder' : 'file'
+      nextItems.push({
+        ...item,
+        fileName: row.name,
+        currentPath: sourcePath,
+        groupName: group.name,
+        targetPath,
+        status: 'moved',
+        error: ''
+      })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      nextItems.push({ ...item, status: 'error', error: message })
+      errors.push(`${item.fileId}: ${message}`)
+    }
+  }
+
+  await writeFileIndexRows(rows)
+  return writeFileOrganizePlan({
+    ...plan,
+    status: errors.length > 0 ? 'error' : 'applied',
+    appliedAt: new Date().toISOString(),
+    items: nextItems,
+    errors
+  })
+}
+
+async function chooseFileOrganizeTargetDir(): Promise<string> {
+  const result = await dialog.showOpenDialog({
+    title: '选择整理目标目录',
+    properties: ['openDirectory']
+  })
+  return result.canceled ? '' : result.filePaths[0] || ''
+}
+
+async function uniqueTargetPath(dir: string, name: string): Promise<string> {
+  const parsed = parsePath(name)
+  let candidate = join(dir, name)
+  let suffix = 1
+  while (await pathExists(candidate)) {
+    candidate = join(dir, `${parsed.name}-${suffix}${parsed.ext}`)
+    suffix += 1
+  }
+  return candidate
+}
+
+async function pathExists(path: string): Promise<boolean> {
+  try {
+    await stat(path)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function safePathSegment(value: string): string {
+  const cleaned = value.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-').trim()
+  return cleaned || '未分组'
+}
+
+function extractJsonBlock(content: string): string {
+  return content.match(/```json\s*([\s\S]*?)```/)?.[1]?.trim() || content.trim()
+}
+
+function normalizeFileOrganizePlan(input: unknown): FileOrganizePlanResult {
+  const data = typeof input === 'object' && input !== null ? input as Partial<FileOrganizePlanResult> : {}
+  const groups = Array.isArray(data.groups)
+    ? data.groups.map(normalizeFileOrganizeGroup).filter((group) => group.id && group.name)
+    : []
+  const groupById = new Map(groups.map((group) => [group.id, group]))
+  const items = Array.isArray(data.items)
+    ? data.items.map((item) => normalizeFileOrganizeItem(item, groupById)).filter((item) => item.fileId)
+    : []
+  const status = data.status === 'applied' || data.status === 'error' ? data.status : 'draft'
+  return {
+    ok: data.ok !== false && status !== 'error',
+    planId: String(data.planId || `plan-${Date.now()}`).trim(),
+    ruleId: String(data.ruleId || '').trim(),
+    ruleName: String(data.ruleName || '').trim(),
+    status,
+    generatedAt: String(data.generatedAt || new Date().toISOString()),
+    appliedAt: typeof data.appliedAt === 'string' ? data.appliedAt : undefined,
+    groups,
+    items,
+    errors: Array.isArray(data.errors) ? data.errors.map(String).filter(Boolean) : [],
+    error: typeof data.error === 'string' ? data.error : undefined,
+    sdkSessionId: typeof data.sdkSessionId === 'string' ? data.sdkSessionId : undefined
+  }
+}
+
+function normalizeFileOrganizeGroup(input: unknown): FileOrganizePlanGroup {
+  const data = typeof input === 'object' && input !== null ? input as Partial<FileOrganizePlanGroup> : {}
+  return {
+    id: String(data.id || data.name || '').trim(),
+    name: String(data.name || data.id || '').trim(),
+    reason: String(data.reason || '').trim()
+  }
+}
+
+function normalizeFileOrganizeItem(
+  input: unknown,
+  groupById: Map<string, FileOrganizePlanGroup>
+): FileOrganizePlanItem {
+  const data = typeof input === 'object' && input !== null ? input as Partial<FileOrganizePlanItem> : {}
+  const groupId = String(data.groupId || '').trim()
+  const group = groupById.get(groupId)
+  const status = data.status === 'moved' || data.status === 'error' || data.status === 'skipped'
+    ? data.status
+    : data.skipReason ? 'skipped' : 'planned'
+  return {
+    fileId: String(data.fileId || '').trim(),
+    fileName: String(data.fileName || '').trim(),
+    currentPath: String(data.currentPath || '').trim(),
+    groupId: groupId || undefined,
+    groupName: String(data.groupName || group?.name || '').trim() || undefined,
+    targetPath: typeof data.targetPath === 'string' ? data.targetPath : undefined,
+    reason: typeof data.reason === 'string' ? data.reason.trim() : undefined,
+    skipReason: typeof data.skipReason === 'string' ? data.skipReason.trim() : undefined,
+    error: typeof data.error === 'string' ? data.error.trim() : undefined,
+    status
+  }
+}
+
+function formatFileOrganizePlanMarkdown(plan: FileOrganizePlanResult): string {
+  return `---
+plan_id: ${quoteYamlValue(plan.planId)}
+rule_id: ${quoteYamlValue(plan.ruleId)}
+status: ${plan.status}
+generated_at: ${plan.generatedAt}
+${plan.appliedAt ? `applied_at: ${plan.appliedAt}\n` : ''}---
+
+# File Organize Plan
+
+本文件由 app 维护,保存最新一次文件整理方案。Claude 只生成方案,不直接移动文件。
+
+\`\`\`json
+${JSON.stringify(plan, null, 2)}
+\`\`\`
+`
 }
 
 function normalizeSettings(settings: WorkspaceSettings): WorkspaceSettings {

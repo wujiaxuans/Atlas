@@ -207,6 +207,7 @@ describe('workspace board contract', () => {
     expect(sessionsIndex).not.toMatch(/\| s\d+ \| study /)
     expect(learningFiles.filter((name) => /^l\d+\.md$/.test(name))).toEqual([])
     expect(sessionFiles.filter((name) => /-study-l\d+\.md$/.test(name))).toEqual([])
+    await expect(stat(join(defaultWorkspace, 'files', 'ORGANIZE.md'))).rejects.toThrow()
   })
 
   test('runtime fallback seeds a userData workspace instead of writing default template', async () => {

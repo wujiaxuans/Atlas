@@ -444,31 +444,6 @@ function DailyComposer({ onCreate, onCancel, saving, error }: any) {
   );
 }
 
-function organizeFiles(files: FileEntry[], rule: FileOrganizeRule) {
-  if (rule.id === 'type') {
-    const labels: Record<string, string> = { folder: '文件夹', md: 'Markdown', fig: 'Design', tsx: 'Code', pdf: 'PDF' };
-    return Object.entries(files.reduce((groups: Record<string, FileEntry[]>, file) => {
-      const key = labels[file.type] || 'Other';
-      groups[key] = [...(groups[key] || []), file];
-      return groups;
-    }, {})).map(([title, items]) => ({ title, items }));
-  }
-
-  if (rule.id === 'business') {
-    return [
-      { title: '产品与 PRD', items: files.filter((file) => file.name.includes('PRD')) },
-      { title: '品牌与设计', items: files.filter((file) => file.type === 'fig') },
-      { title: '前端实现', items: files.filter((file) => file.type === 'tsx') },
-      { title: '研究资料', items: files.filter((file) => file.type === 'pdf') },
-      { title: '文件夹入口', items: files.filter((file) => file.kind === 'folder') },
-    ].filter((group) => group.items.length);
-  }
-
-  return [
-    { title: rule.name, items: files },
-  ];
-}
-
 function FilesPage() {
   const [files, setFiles] = useState<FileEntry[]>(() => isElectronRenderer() ? [] : mockFiles);
   const [loading, setLoading] = useState(isElectronRenderer());
@@ -476,7 +451,8 @@ function FilesPage() {
   const [organizeOpen, setOrganizeOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [organizing, setOrganizing] = useState(false);
-  const [organizedGroups, setOrganizedGroups] = useState<{ title: string; items: FileEntry[] }[] | null>(null);
+  const [applyingPlan, setApplyingPlan] = useState(false);
+  const [organizePlan, setOrganizePlan] = useState<FileOrganizePlanResult | null>(null);
   const [customRules, setCustomRules] = useState<FileOrganizeRule[]>([
     { id: 'custom-1', name: 'Atlas 工作流', prompt: '按 PRD、设计、代码、研究资料分组，优先保留当前工作上下文。' },
   ]);
@@ -499,13 +475,29 @@ function FilesPage() {
       .then((workspaceFiles) => {
         if (cancelled) return;
         setFiles(workspaceFiles.map(toFileEntry));
-        setOrganizedGroups(null);
       })
       .catch(() => {
         if (!cancelled) setError('读取文件入口失败');
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!window.electron) return;
+    let cancelled = false;
+
+    void window.electron.readFileOrganizePlan()
+      .then((plan) => {
+        if (!cancelled) setOrganizePlan(plan);
+      })
+      .catch(() => {
+        if (!cancelled) setError('读取整理方案失败');
       });
 
     return () => {
@@ -532,7 +524,6 @@ function FilesPage() {
 
   function replaceWorkspaceFiles(workspaceFiles: WorkspaceFile[]) {
     setFiles(workspaceFiles.map(toFileEntry));
-    setOrganizedGroups(null);
   }
 
   async function addPaths(kind: WorkspacePathKind) {
@@ -571,14 +562,56 @@ function FilesPage() {
     );
   }
 
-  function runOrganize(rule: FileOrganizeRule) {
+  async function runOrganize(rule: FileOrganizeRule) {
     if (files.length === 0) return;
     setOrganizing(true);
-    window.setTimeout(() => {
-      setOrganizedGroups(organizeFiles(files, rule));
-      setOrganizing(false);
+    setError(null);
+    try {
+      if (!window.electron) {
+        setOrganizeOpen(false);
+        return;
+      }
+      const plan = await window.electron.generateFileOrganizePlan({ ruleId: rule.id });
+      setOrganizePlan(plan);
       setOrganizeOpen(false);
-    }, 520);
+      if (!plan.ok) setError(plan.error || plan.errors[0] || '生成整理方案失败');
+    } catch (error) {
+      setError(`生成整理方案失败：${errorMessage(error)}`);
+    } finally {
+      setOrganizing(false);
+    }
+  }
+
+  async function applyOrganizePlan() {
+    if (!window.electron || !organizePlan) return;
+    setApplyingPlan(true);
+    setError(null);
+    try {
+      const applied = await window.electron.applyFileOrganizePlan({ planId: organizePlan.planId });
+      setOrganizePlan(applied);
+      replaceWorkspaceFiles(await window.electron.listWorkspaceFiles());
+      if (applied.errors.length > 0) setError(applied.errors.join(' / '));
+    } catch (error) {
+      setError(`应用整理失败：${errorMessage(error)}`);
+    } finally {
+      setApplyingPlan(false);
+    }
+  }
+
+  const plannedGroups = organizePlan?.groups.map((group) => ({
+    group,
+    items: organizePlan.items.filter((item) => item.groupId === group.id)
+  })) ?? [];
+  const skippedPlanItems = organizePlan?.items.filter((item) => !item.groupId || item.status === 'skipped' || item.status === 'error') ?? [];
+
+  function renderPlanItem(item: FileOrganizePlanItem) {
+    return (
+      <div key={`${item.fileId}-${item.targetPath || item.currentPath}`} className={`mp2-tree-row ${item.status === 'error' ? 'is-error' : ''}`}>
+        <FileText size={14} />
+        <span>{item.fileName || item.fileId}</span>
+        <em>{item.error || item.skipReason || item.reason || item.currentPath}</em>
+      </div>
+    );
   }
 
   return (
@@ -594,20 +627,32 @@ function FilesPage() {
         <div className="mp2-file-path">workspace / atlas / current {loading ? '/ syncing' : ''}</div>
         <div className="mp2-tree">
           {error && <div className="mp2-tree-empty is-error">{error}</div>}
-          {organizedGroups && (
+          {organizePlan && (
             <div className="mp2-organized">
-              <div className="mp2-tree-section">ORGANIZED RESULT</div>
-              {organizedGroups.map((group) => (
-                <div className="mp2-organized-group" key={group.title}>
-                  <strong>{group.title}</strong>
-                  {group.items.map((file: any) => (
-                    renderFileRow(file, group.title)
-                  ))}
+              <div className="mp2-tree-section">ORGANIZE PLAN · {organizePlan.status.toUpperCase()}</div>
+              <div className="mp2-file-actions">
+                <button disabled={applyingPlan || organizePlan.status !== 'draft'} onClick={() => void applyOrganizePlan()}>
+                  <Check size={14} /> 应用整理
+                </button>
+                <button disabled={organizing} onClick={() => setOrganizeOpen(true)}>重新生成</button>
+                <button disabled={applyingPlan || organizing} onClick={() => setOrganizePlan(null)}>清除结果</button>
+              </div>
+              {plannedGroups.map(({ group, items }) => (
+                <div className="mp2-organized-group" key={group.id}>
+                  <strong>{group.name}</strong>
+                  <p>{group.reason}</p>
+                  {items.map(renderPlanItem)}
                 </div>
               ))}
+              {skippedPlanItems.length > 0 && (
+                <div className="mp2-organized-group">
+                  <strong>跳过 / 错误</strong>
+                  {skippedPlanItems.map(renderPlanItem)}
+                </div>
+              )}
             </div>
           )}
-          {!organizedGroups && (
+          {!organizePlan && (
             <>
               <div className="mp2-tree-section">RECENTLY OPENED</div>
               {!loading && files.length === 0 ? (
@@ -629,7 +674,7 @@ function FilesPage() {
         <OrganizeDialog
           rules={[...builtinOrganizeRules, ...customRules]}
           organizing={organizing}
-          onPick={runOrganize}
+          onPick={(rule: FileOrganizeRule) => void runOrganize(rule)}
           onManage={() => {
             setOrganizeOpen(false);
             setRulesOpen(true);
@@ -671,8 +716,8 @@ function OrganizeDialog({ rules, organizing, onPick, onManage, onClose }: any) {
         {organizing ? (
           <div className="mp2-organize-loading">
             <span />
-            <strong>Atlas 正在整理文件入口</strong>
-            <p>这里是前端模拟状态，后续会接 Claude 并持久化整理结果。</p>
+            <strong>Claude 正在生成整理方案</strong>
+            <p>方案会写入 workspace 的 files/ORGANIZE.md，应用前不会移动文件。</p>
           </div>
         ) : (
           <>

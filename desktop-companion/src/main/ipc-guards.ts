@@ -9,7 +9,7 @@ import type {
   SaveLearningQuizAttemptInput,
   CompleteLearningReviewInput
 } from './workspace'
-import type { ClaudeChatInput, EnsureLearningQuizInput, GenerateWorkspaceBoardItemInput, ReplyPendingQuestionInput } from './claude'
+import type { ClaudeChatInput, EnsureLearningQuizInput, GenerateFileOrganizePlanInput, GenerateWorkspaceBoardItemInput, ReplyPendingQuestionInput } from './claude'
 
 const boardKinds = new Set<WorkspaceBoardKind>(['learning', 'work'])
 const pathKinds = new Set<WorkspacePathKind>(['file', 'folder', 'both'])
@@ -234,4 +234,18 @@ export function normalizeSessionLookupInput(input: unknown): WorkspaceSessionLoo
     sessionId: limitedString(data.sessionId, 200),
     sessionFile: limitedString(data.sessionFile, 1000)
   }
+}
+
+export function normalizeGenerateFileOrganizePlanInput(input: unknown): GenerateFileOrganizePlanInput {
+  const data = asRecord(input)
+  const ruleId = limitedString(data.ruleId, 120)
+  if (!ruleId) throw new Error('File organize rule id is required')
+  return { ruleId }
+}
+
+export function normalizeApplyFileOrganizePlanInput(input: unknown): { planId: string } {
+  const data = asRecord(input)
+  const planId = limitedString(data.planId, 200)
+  if (!planId) throw new Error('File organize plan id is required')
+  return { planId }
 }

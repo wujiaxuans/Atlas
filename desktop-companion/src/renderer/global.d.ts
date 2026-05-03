@@ -215,6 +215,43 @@ declare global {
     readonly?: boolean
   }
 
+  type FileOrganizePlanStatus = 'draft' | 'applied' | 'error'
+  type FileOrganizeItemStatus = 'planned' | 'skipped' | 'moved' | 'error'
+
+  interface FileOrganizePlanGroup {
+    id: string
+    name: string
+    reason: string
+  }
+
+  interface FileOrganizePlanItem {
+    fileId: string
+    fileName: string
+    currentPath: string
+    groupId?: string
+    groupName?: string
+    targetPath?: string
+    reason?: string
+    skipReason?: string
+    error?: string
+    status: FileOrganizeItemStatus
+  }
+
+  interface FileOrganizePlanResult {
+    ok: boolean
+    planId: string
+    ruleId: string
+    ruleName: string
+    status: FileOrganizePlanStatus
+    generatedAt: string
+    appliedAt?: string
+    groups: FileOrganizePlanGroup[]
+    items: FileOrganizePlanItem[]
+    errors: string[]
+    error?: string
+    sdkSessionId?: string
+  }
+
   interface ClaudeChatInput {
     kind: 'daily' | 'learn' | 'office'
     message: string
@@ -271,6 +308,9 @@ declare global {
       validateClaudeConfig: (settings: WorkspaceSettings) => Promise<ClaudeConfigValidationResult>
       listFileOrganizeRules: () => Promise<FileOrganizeRule[]>
       saveFileOrganizeRules: (rules: FileOrganizeRule[]) => Promise<FileOrganizeRule[]>
+      generateFileOrganizePlan: (input: { ruleId: string }) => Promise<FileOrganizePlanResult>
+      readFileOrganizePlan: () => Promise<FileOrganizePlanResult | null>
+      applyFileOrganizePlan: (input: { planId: string }) => Promise<FileOrganizePlanResult>
       openWorkspacePath: (path: string) => Promise<string>
       addWorkspacePaths: (kind?: WorkspacePathKind) => Promise<WorkspaceFile[]>
       addWorkspacePathEntries: (paths: string[]) => Promise<WorkspaceFile[]>
