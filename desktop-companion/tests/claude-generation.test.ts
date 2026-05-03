@@ -8,9 +8,23 @@ let workspaceRoot = ''
 let userDataRoot = ''
 let queryMock: ReturnType<typeof vi.fn>
 let onQuery: ((input: { prompt: string; options?: Record<string, unknown> }) => Promise<unknown[]> | unknown[]) | undefined
+let failNextFileIndexWrite = false
 
 async function loadModules() {
   vi.resetModules()
+  vi.doMock('fs/promises', async () => {
+    const actual = await vi.importActual<typeof import('fs/promises')>('fs/promises')
+    return {
+      ...actual,
+      writeFile: async (path: Parameters<typeof actual.writeFile>[0], data: Parameters<typeof actual.writeFile>[1], options?: Parameters<typeof actual.writeFile>[2]) => {
+        if (failNextFileIndexWrite && String(path).endsWith(join('files', 'INDEX.md'))) {
+          failNextFileIndexWrite = false
+          throw new Error('mock file index write failed')
+        }
+        return actual.writeFile(path, data, options)
+      }
+    }
+  })
   queryMock = vi.fn((input: { prompt: string; options?: Record<string, unknown> }) => ({
     async *[Symbol.asyncIterator]() {
       const messages = await onQuery?.(input) ?? [
@@ -55,10 +69,12 @@ beforeEach(async () => {
   workspaceRoot = join(tempRoot, 'workspace')
   userDataRoot = join(tempRoot, 'userData')
   onQuery = undefined
+  failNextFileIndexWrite = false
   await mkdir(workspaceRoot, { recursive: true })
 })
 
 afterEach(async () => {
+  vi.doUnmock('fs/promises')
   vi.doUnmock('@anthropic-ai/claude-agent-sdk')
   vi.doUnmock('electron')
   if (tempRoot) await rm(tempRoot, { recursive: true, force: true })
@@ -356,6 +372,38 @@ describe('Claude SDK generation state loop', () => {
     expect(await readFile(join(workspaceRoot, 'files', 'INDEX.md'), 'utf8')).toBe(indexBefore)
   })
 
+  test('rejects duplicate file ids in Claude file organize plan', async () => {
+    const { workspace, claude } = await loadModules()
+    const sourceDir = join(tempRoot, 'source')
+    await mkdir(sourceDir, { recursive: true })
+    await writeFile(join(sourceDir, 'research.md'), 'research', 'utf8')
+    await workspace.addWorkspacePathEntries([join(sourceDir, 'research.md')])
+    onQuery = () => [{
+      type: 'assistant',
+      message: {
+        content: [{
+          type: 'text',
+          text: JSON.stringify({
+            groups: [
+              { id: 'docs', name: '研究资料', reason: '文档' },
+              { id: 'archive', name: '归档', reason: '归档' }
+            ],
+            items: [
+              { fileId: 'f001', groupId: 'docs', reason: '第一次' },
+              { fileId: 'f001', groupId: 'archive', reason: '重复' }
+            ]
+          })
+        }]
+      }
+    }]
+
+    const result = await claude.generateFileOrganizePlan({ ruleId: 'type' })
+
+    expect(result.ok).toBe(false)
+    expect(result.status).toBe('error')
+    expect(result.error).toContain('Duplicate fileId')
+  })
+
   test('applies a persisted file organize plan and updates files index paths', async () => {
     const { workspace } = await loadModules()
     const sourceDir = join(tempRoot, 'source')
@@ -384,6 +432,34 @@ describe('Claude SDK generation state loop', () => {
     await expect(stat(join(sourceDir, 'research.md'))).rejects.toThrow()
     const files = await workspace.listWorkspaceFiles()
     expect(files[0]).toMatchObject({ id: 'f001', name: 'research-1.md', path: join(targetDir, '研究资料', 'research-1.md') })
+  })
+
+  test('rolls back moved files when files index write fails during apply', async () => {
+    const { workspace } = await loadModules()
+    const sourceDir = join(tempRoot, 'source')
+    const targetDir = join(tempRoot, 'target')
+    await mkdir(sourceDir, { recursive: true })
+    await writeFile(join(sourceDir, 'research.md'), 'research', 'utf8')
+    await workspace.addWorkspacePathEntries([join(sourceDir, 'research.md')])
+    await workspace.writeFileOrganizePlan({
+      planId: 'plan-rollback',
+      ruleId: 'type',
+      ruleName: '按文件类型',
+      status: 'draft',
+      generatedAt: '2026-05-03T10:00:00.000Z',
+      groups: [{ id: 'docs', name: '研究资料', reason: '研究和文档归档' }],
+      items: [{ fileId: 'f001', groupId: 'docs', reason: 'Markdown 研究记录' }],
+      errors: []
+    })
+    const indexBefore = await readFile(join(workspaceRoot, 'files', 'INDEX.md'), 'utf8')
+    failNextFileIndexWrite = true
+
+    await expect(workspace.applyFileOrganizePlan({ planId: 'plan-rollback', targetDir })).rejects.toThrow('mock file index write failed')
+
+    expect(await readFile(join(sourceDir, 'research.md'), 'utf8')).toBe('research')
+    await expect(stat(join(targetDir, '研究资料', 'research.md'))).rejects.toThrow()
+    expect(await readFile(join(workspaceRoot, 'files', 'INDEX.md'), 'utf8')).toBe(indexBefore)
+    expect((await workspace.readFileOrganizePlan())?.status).toBe('draft')
   })
 
   test('reply pending question clears active question and marks item ready', async () => {

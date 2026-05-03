@@ -207,6 +207,7 @@ export async function generateFileOrganizePlan(input: GenerateFileOrganizePlanIn
     const groups = parsed.groups
     const groupById = new Map(groups.map((group) => [group.id, group]))
     const fileById = new Map(context.files.map((file) => [file.id, file]))
+    validateFileOrganizeItems(parsed.items, fileById)
     const items = parsed.items.map((item) => {
       const file = fileById.get(item.fileId)
       const group = item.groupId ? groupById.get(item.groupId) : undefined
@@ -707,6 +708,22 @@ function parseClaudeFileOrganizeJSON(text: string): {
     throw new Error('Claude file organize JSON did not contain valid groups/items')
   }
   return { groups, items }
+}
+
+function validateFileOrganizeItems(
+  items: Array<{ fileId: string }>,
+  fileById: Map<string, unknown>
+): void {
+  const seen = new Set<string>()
+  for (const item of items) {
+    if (!fileById.has(item.fileId)) {
+      throw new Error(`Unknown fileId in Claude file organize plan: ${item.fileId}`)
+    }
+    if (seen.has(item.fileId)) {
+      throw new Error(`Duplicate fileId in Claude file organize plan: ${item.fileId}`)
+    }
+    seen.add(item.fileId)
+  }
 }
 
 function extractJSONText(text: string): string {

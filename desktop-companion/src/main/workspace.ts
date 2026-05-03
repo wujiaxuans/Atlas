@@ -1891,10 +1891,21 @@ export async function applyFileOrganizePlan(input: ApplyFileOrganizePlanInput): 
 
   const resolvedTarget = resolve(targetDir)
   const rows = await readFileIndexRows()
+  const originalRows = rows.map((row) => ({ ...row }))
   const rowById = new Map(rows.map((row) => [row.id, row]))
   const groupById = new Map(plan.groups.map((group) => [group.id, group]))
   const nextItems: FileOrganizePlanItem[] = []
   const errors: string[] = []
+  const moves: Array<{
+    row: Record<string, string>
+    item: FileOrganizePlanItem
+    sourcePath: string
+    targetPath: string
+    targetName: string
+    targetType: 'file' | 'folder'
+    groupName: string
+  }> = []
+  const reservedTargets = new Set<string>()
 
   for (const item of plan.items) {
     const row = rowById.get(item.fileId)
@@ -1926,20 +1937,16 @@ export async function applyFileOrganizePlan(input: ApplyFileOrganizePlanInput): 
       if (process.platform === 'win32' && parsePath(sourcePath).root.toLowerCase() !== parsePath(groupDir).root.toLowerCase()) {
         throw new Error('Cross-drive moves are not supported')
       }
-      await mkdir(groupDir, { recursive: true })
-      const targetPath = await uniqueTargetPath(groupDir, basename(sourcePath))
-      await rename(sourcePath, targetPath)
-      row.path = targetPath
-      row.name = basename(targetPath)
-      row.type = info.isDirectory() ? 'folder' : 'file'
-      nextItems.push({
-        ...item,
-        fileName: row.name,
-        currentPath: sourcePath,
-        groupName: group.name,
+      const targetPath = await uniqueTargetPath(groupDir, basename(sourcePath), reservedTargets)
+      reservedTargets.add(targetPath)
+      moves.push({
+        row,
+        item,
+        sourcePath,
         targetPath,
-        status: 'moved',
-        error: ''
+        targetName: basename(targetPath),
+        targetType: info.isDirectory() ? 'folder' : 'file',
+        groupName: group.name
       })
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
@@ -1948,14 +1955,39 @@ export async function applyFileOrganizePlan(input: ApplyFileOrganizePlanInput): 
     }
   }
 
-  await writeFileIndexRows(rows)
-  return writeFileOrganizePlan({
+  const moved: Array<{ sourcePath: string; targetPath: string }> = []
+  const nextPlan: FileOrganizePlanResult = {
     ...plan,
     status: errors.length > 0 ? 'error' : 'applied',
     appliedAt: new Date().toISOString(),
     items: nextItems,
     errors
-  })
+  }
+
+  try {
+    for (const move of moves) {
+      await mkdir(dirname(move.targetPath), { recursive: true })
+      await rename(move.sourcePath, move.targetPath)
+      moved.push({ sourcePath: move.sourcePath, targetPath: move.targetPath })
+      move.row.path = move.targetPath
+      move.row.name = move.targetName
+      move.row.type = move.targetType
+      nextPlan.items.push({
+        ...move.item,
+        fileName: move.targetName,
+        currentPath: move.sourcePath,
+        groupName: move.groupName,
+        targetPath: move.targetPath,
+        status: 'moved',
+        error: ''
+      })
+    }
+    await writeFileIndexRows(rows)
+    return await writeFileOrganizePlan(nextPlan)
+  } catch (error) {
+    await rollbackFileOrganizeApply(moved, originalRows, plan)
+    throw error
+  }
 }
 
 async function chooseFileOrganizeTargetDir(): Promise<string> {
@@ -1966,11 +1998,36 @@ async function chooseFileOrganizeTargetDir(): Promise<string> {
   return result.canceled ? '' : result.filePaths[0] || ''
 }
 
-async function uniqueTargetPath(dir: string, name: string): Promise<string> {
+async function rollbackFileOrganizeApply(
+  moved: Array<{ sourcePath: string; targetPath: string }>,
+  originalRows: Record<string, string>[],
+  originalPlan: FileOrganizePlanResult
+): Promise<void> {
+  for (const move of [...moved].reverse()) {
+    try {
+      await mkdir(dirname(move.sourcePath), { recursive: true })
+      if (await pathExists(move.targetPath)) await rename(move.targetPath, move.sourcePath)
+    } catch {
+      // Best-effort rollback; preserve the original failure for the caller.
+    }
+  }
+  try {
+    await writeFileIndexRows(originalRows)
+  } catch {
+    // Best-effort rollback.
+  }
+  try {
+    await writeFileOrganizePlan(originalPlan)
+  } catch {
+    // Best-effort rollback.
+  }
+}
+
+async function uniqueTargetPath(dir: string, name: string, reservedTargets = new Set<string>()): Promise<string> {
   const parsed = parsePath(name)
   let candidate = join(dir, name)
   let suffix = 1
-  while (await pathExists(candidate)) {
+  while (reservedTargets.has(candidate) || await pathExists(candidate)) {
     candidate = join(dir, `${parsed.name}-${suffix}${parsed.ext}`)
     suffix += 1
   }
