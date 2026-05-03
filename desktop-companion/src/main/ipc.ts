@@ -16,7 +16,7 @@ import {
   setWindowPosition,
   type OverlayWindowKind
 } from './window-manager'
-import { generateWorkspaceBoardItem, sendClaudeChat, validateClaudeConfig } from './claude'
+import { generateWorkspaceBoardItem, replyPendingQuestion, sendClaudeChat, validateClaudeConfig } from './claude'
 import {
   isWorkspaceBoardKind,
   normalizeBoardGenerationInput,
@@ -25,6 +25,7 @@ import {
   normalizeClaudeChatInput,
   normalizePathKind,
   normalizePathList,
+  normalizeReplyPendingQuestionInput,
   normalizeSessionLookupInput,
   normalizeSettingsInput
 } from './ipc-guards'
@@ -84,6 +85,7 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('workspace:create-board-item', (_e, input) => createWorkspaceBoardItem(normalizeBoardCreateInput(input)))
   ipcMain.handle('workspace:generate-board-item', (_e, input) => generateWorkspaceBoardItem(normalizeBoardGenerationInput(input)))
   ipcMain.handle('workspace:retry-board-generation', (_e, input) => generateWorkspaceBoardItem(normalizeBoardGenerationInput(input)))
+  ipcMain.handle('workspace:reply-pending-question', (_e, input) => replyPendingQuestion(normalizeReplyPendingQuestionInput(input)))
   ipcMain.handle('workspace:read-board-item-detail', (_e, input) => {
     const request = normalizeBoardGenerationInput(input)
     return readWorkspaceBoardItemDetail(request.kind, request.id)

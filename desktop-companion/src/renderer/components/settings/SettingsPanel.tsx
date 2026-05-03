@@ -1,4 +1,10 @@
 import { useEffect, useState } from 'react'
+import { Button } from '../ui/button'
+import { Field } from '../ui/field'
+import { Input } from '../ui/input'
+import { Select } from '../ui/select'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs'
+import { Textarea } from '../ui/textarea'
 
 type SettingsTab = 'profile' | 'config'
 type SaveStatus = 'idle' | 'detecting' | 'saving' | 'saved' | 'error'
@@ -152,113 +158,100 @@ export function SettingsPanel() {
           <span className="settings-kicker">PROFILE / CLAUDE</span>
         </div>
 
-        <div className="settings-shell">
-          <div className="settings-tabs">
-            <button className={tab === 'profile' ? 'active' : ''} onClick={() => setTab('profile')}>
+        <Tabs value={tab} onValueChange={(value) => setTab(value as SettingsTab)} className="settings-shell">
+          <TabsList className="settings-tabs" aria-label="设置分类">
+            <TabsTrigger value="profile">
               个性化
-            </button>
-            <button className={tab === 'config' ? 'active' : ''} onClick={() => setTab('config')}>
+            </TabsTrigger>
+            <TabsTrigger value="config">
               配置
-            </button>
-          </div>
+            </TabsTrigger>
+          </TabsList>
 
           <div className="settings-body">
-            {tab === 'profile' ? (
+            <TabsContent value="profile">
               <div className="settings-grid">
-                <label className="settings-field">
-                  <span>AI 对话风格 *</span>
-                  <select value={draft.chatStyle} onChange={(event) => update('chatStyle', event.target.value)}>
+                <Field label="AI 对话风格 *">
+                  <Select value={draft.chatStyle} onChange={(event) => update('chatStyle', event.target.value)}>
                     <option>直接</option>
                     <option>温和</option>
                     <option>苏格拉底式</option>
-                  </select>
-                </label>
-                <label className="settings-field">
-                  <span>平均每日学习/办公时长 *</span>
-                  <input
+                  </Select>
+                </Field>
+                <Field label="平均每日学习/办公时长 *">
+                  <Input
                     type="number"
                     min={1}
                     max={16}
                     value={draft.dailyAvgHours}
                     onChange={(event) => update('dailyAvgHours', Number(event.target.value))}
                   />
-                </label>
-                <label className="settings-field">
-                  <span>输出语言</span>
-                  <select value={draft.outputLanguage} onChange={(event) => update('outputLanguage', event.target.value)}>
+                </Field>
+                <Field label="输出语言">
+                  <Select value={draft.outputLanguage} onChange={(event) => update('outputLanguage', event.target.value)}>
                     <option>简体中文</option>
                     <option>English</option>
-                  </select>
-                </label>
-                <label className="settings-field">
-                  <span>昵称</span>
-                  <input value={draft.nickname} placeholder="用户昵称" onChange={(event) => update('nickname', event.target.value)} />
-                </label>
-                <label className="settings-field">
-                  <span>职业</span>
-                  <input value={draft.occupation} placeholder="职业" onChange={(event) => update('occupation', event.target.value)} />
-                </label>
-                <label className="settings-field span-2">
-                  <span>学习偏好</span>
-                  <input value={draft.learningPreference} onChange={(event) => update('learningPreference', event.target.value)} />
-                </label>
-                <label className="settings-field span-2">
-                  <span>用户详情</span>
-                  <textarea
+                  </Select>
+                </Field>
+                <Field label="昵称">
+                  <Input value={draft.nickname} placeholder="用户昵称" onChange={(event) => update('nickname', event.target.value)} />
+                </Field>
+                <Field label="职业">
+                  <Input value={draft.occupation} placeholder="职业" onChange={(event) => update('occupation', event.target.value)} />
+                </Field>
+                <Field label="学习偏好" className="span-2">
+                  <Input value={draft.learningPreference} onChange={(event) => update('learningPreference', event.target.value)} />
+                </Field>
+                <Field label="用户详情" className="span-2">
+                  <Textarea
                     value={draft.userDetails}
                     placeholder="兴趣、价值观、偏好，作为 Atlas 长期协作上下文"
                     onChange={(event) => update('userDetails', event.target.value)}
                   />
-                </label>
-                <label className="settings-field span-2">
-                  <span>今日状态选项</span>
-                  <input value={draft.todayStatusOptions} onChange={(event) => update('todayStatusOptions', event.target.value)} />
-                </label>
+                </Field>
+                <Field label="今日状态选项" className="span-2">
+                  <Input value={draft.todayStatusOptions} onChange={(event) => update('todayStatusOptions', event.target.value)} />
+                </Field>
               </div>
-            ) : (
+            </TabsContent>
+            <TabsContent value="config">
               <div className="settings-grid">
-                <label className="settings-field span-2">
-                  <span>Workspace 路径</span>
-                  <input value={draft.workspacePath} onChange={(event) => update('workspacePath', event.target.value)} />
-                </label>
-                <label className="settings-field">
-                  <span>Claude CLI 路径</span>
-                  <input value={draft.claudeCliPath} onChange={(event) => update('claudeCliPath', event.target.value)} />
-                </label>
-                <label className="settings-field">
-                  <span>Claude 模型</span>
-                  <select value={modelPreset(draft.claudeModel)} onChange={(event) => updateModelPreset(event.target.value)}>
+                <Field label="Workspace 路径" className="span-2">
+                  <Input value={draft.workspacePath} onChange={(event) => update('workspacePath', event.target.value)} />
+                </Field>
+                <Field label="Claude CLI 路径">
+                  <Input value={draft.claudeCliPath} onChange={(event) => update('claudeCliPath', event.target.value)} />
+                </Field>
+                <Field label="Claude 模型">
+                  <Select value={modelPreset(draft.claudeModel)} onChange={(event) => updateModelPreset(event.target.value)}>
                     {modelOptions.map((option) => (
                       <option key={option.value} value={option.value}>{option.label}</option>
                     ))}
-                  </select>
-                </label>
+                  </Select>
+                </Field>
                 {modelPreset(draft.claudeModel) === 'custom' && (
-                  <label className="settings-field">
-                    <span>自定义模型</span>
-                    <input value={draft.claudeModel} placeholder="例如 deepseek-v4-pro" onChange={(event) => update('claudeModel', event.target.value)} />
-                  </label>
+                  <Field label="自定义模型">
+                    <Input value={draft.claudeModel} placeholder="例如 deepseek-v4-pro" onChange={(event) => update('claudeModel', event.target.value)} />
+                  </Field>
                 )}
-                <label className="settings-field span-2">
-                  <span>Claude 环境设置</span>
-                  <input value={draft.claudeEnv} onChange={(event) => update('claudeEnv', event.target.value)} />
-                </label>
-                <label className="settings-field span-2">
-                  <span>Claude 自定义环境变量</span>
-                  <textarea
+                <Field label="Claude 环境设置" className="span-2">
+                  <Input value={draft.claudeEnv} onChange={(event) => update('claudeEnv', event.target.value)} />
+                </Field>
+                <Field label="Claude 自定义环境变量" className="span-2">
+                  <Textarea
                     value={draft.claudeVariables}
                     placeholder="KEY=value，每行一条"
                     onChange={(event) => update('claudeVariables', event.target.value)}
                   />
-                </label>
+                </Field>
                 <div className="settings-config-card">
                   <div>
                     <strong>Runtime</strong>
                     <span>{draft.claudeAvailable ? draft.claudeDetectedPath || 'Claude CLI 已配置' : 'CLI / 环境变量 / 可用模型'}</span>
                   </div>
-                  <button onClick={detectClaude} disabled={status === 'detecting'}>
+                  <Button variant="primary" size="sm" onClick={detectClaude} disabled={status === 'detecting'}>
                     {status === 'detecting' ? '检测中' : '重新检测'}
-                  </button>
+                  </Button>
                 </div>
                 <div className="settings-config-card">
                   <div>
@@ -270,21 +263,23 @@ export function SettingsPanel() {
                           ? `${validation.result?.resolvedPath || 'resolved'} / ${validation.result?.model || 'default'} / ${validation.result?.sdkSessionId || 'session ok'}`
                           : validation.status === 'error'
                             ? validation.result?.error || '测试失败'
-                            : '未验证'}
+                        : '未验证'}
                     </span>
                   </div>
-                  <button onClick={validateClaude} disabled={validation.status === 'testing'}>{validation.status === 'testing' ? '测试中' : '测试连接'}</button>
+                  <Button variant="primary" size="sm" onClick={validateClaude} disabled={validation.status === 'testing'}>
+                    {validation.status === 'testing' ? '测试中' : '测试连接'}
+                  </Button>
                 </div>
               </div>
-            )}
+            </TabsContent>
           </div>
-        </div>
+        </Tabs>
 
         <div className="settings-actions">
           <span>{status === 'error' ? '保存失败' : status === 'saving' ? 'saving' : requiredReady ? 'ready' : '必填项未完成'}</span>
-          <button onClick={save} disabled={!requiredReady || status === 'saving'}>
+          <Button variant="primary" onClick={save} disabled={!requiredReady || status === 'saving'}>
             {status === 'saved' ? '已保存' : status === 'saving' ? '保存中' : '保存'}
-          </button>
+          </Button>
         </div>
       </section>
     </main>

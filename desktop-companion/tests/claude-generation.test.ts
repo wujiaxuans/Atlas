@@ -109,6 +109,21 @@ async function patchSessionOnly(itemId: string) {
   )
 }
 
+async function patchReplyResult(itemId: string, pendingQuestion = '') {
+  const itemFile = join(workspaceRoot, 'learning', `${itemId}.md`)
+  const sessionFile = join(workspaceRoot, 'sessions', `${new Date().toISOString().slice(0, 10)}-study-${itemId}.md`)
+  const item = await readFile(itemFile, 'utf8')
+  await writeFile(itemFile, item.replace('阅读第一章并整理关键问题', '根据用户回复推进下一步学习'), 'utf8')
+  const session = await readFile(sessionFile, 'utf8')
+  await writeFile(
+    sessionFile,
+    session
+      .replace('status: active\nquestion: 你想先学哪部分？\n', pendingQuestion)
+      .replace('## Conversation Summary\n', '## Conversation Summary\n\n用户已回复 pending question，Claude 已继续推进学习计划。\n'),
+    'utf8'
+  )
+}
+
 describe('Claude SDK generation state loop', () => {
   test('marks board item ready when SDK modifies target markdown without active pending question', async () => {
     const { workspace, claude } = await loadModules()
@@ -187,6 +202,21 @@ describe('Claude SDK generation state loop', () => {
     expect(queryMock.mock.calls[0][0].prompt).toContain('不要联网')
   })
 
+  test('generation prompt uses absolute workspace target paths', async () => {
+    const { workspace, claude } = await loadModules()
+    const created = await createLearningFixture(workspace)
+    onQuery = async () => {
+      await patchGeneratedSections(created.item.id)
+      return [{ type: 'result', subtype: 'success', result: 'ok', session_id: 'sdk-session-paths' }]
+    }
+
+    await claude.generateWorkspaceBoardItem({ kind: 'learning', id: created.item.id })
+
+    const prompt = queryMock.mock.calls[0][0].prompt
+    expect(prompt).toContain(join(workspaceRoot, 'learning', `${created.item.id}.md`))
+    expect(prompt).toContain(join(workspaceRoot, 'sessions', `${new Date().toISOString().slice(0, 10)}-study-${created.item.id}.md`))
+  })
+
   test('does not leave board item generating when SDK rejects model', async () => {
     const { workspace, claude } = await loadModules()
     const created = await createLearningFixture(workspace)
@@ -212,5 +242,55 @@ describe('Claude SDK generation state loop', () => {
 
     expect(result.ok).toBe(true)
     expect(result.text).toBe('OK')
+  })
+
+  test('reply pending question clears active question and marks item ready', async () => {
+    const { workspace, claude } = await loadModules()
+    const created = await createLearningFixture(workspace)
+    await patchGeneratedSections(created.item.id, 'status: active\nquestion: 你想先学哪部分？\n')
+    await workspace.updateWorkspaceBoardItem('learning', created.item.id, { aiState: 'needs_reply' })
+    onQuery = async () => {
+      await patchReplyResult(created.item.id)
+      return [{ type: 'result', subtype: 'success', result: 'ok', session_id: 'sdk-reply-ready' }]
+    }
+
+    const result = await claude.replyPendingQuestion({ kind: 'learning', id: created.item.id, message: '先学配置' })
+
+    expect(result.ok).toBe(true)
+    expect(result.status).toBe('ready')
+    expect(result.sdkSessionId).toBe('sdk-reply-ready')
+    expect(result.items.find((item) => item.id === created.item.id)?.aiState).toBe('ready')
+  })
+
+  test('reply pending question keeps item needs_reply when Claude asks another active question', async () => {
+    const { workspace, claude } = await loadModules()
+    const created = await createLearningFixture(workspace)
+    await patchGeneratedSections(created.item.id, 'status: active\nquestion: 你想先学哪部分？\n')
+    await workspace.updateWorkspaceBoardItem('learning', created.item.id, { aiState: 'needs_reply' })
+    onQuery = async () => {
+      await patchReplyResult(created.item.id, 'status: active\nquestion: 每天能投入多久？\n')
+      return [{ type: 'result', subtype: 'success', result: 'ok', session_id: 'sdk-reply-question' }]
+    }
+
+    const result = await claude.replyPendingQuestion({ kind: 'learning', id: created.item.id, message: '先学配置' })
+
+    expect(result.ok).toBe(true)
+    expect(result.status).toBe('needs_reply')
+    expect(result.items.find((item) => item.id === created.item.id)?.aiState).toBe('needs_reply')
+  })
+
+  test('reply pending question returns error and preserves needs_reply when SDK does not modify files', async () => {
+    const { workspace, claude } = await loadModules()
+    const created = await createLearningFixture(workspace)
+    await patchGeneratedSections(created.item.id, 'status: active\nquestion: 你想先学哪部分？\n')
+    await workspace.updateWorkspaceBoardItem('learning', created.item.id, { aiState: 'needs_reply' })
+    onQuery = () => [{ type: 'result', subtype: 'success', result: 'ok', session_id: 'sdk-reply-noop' }]
+
+    const result = await claude.replyPendingQuestion({ kind: 'learning', id: created.item.id, message: '先学配置' })
+
+    expect(result.ok).toBe(false)
+    expect(result.status).toBe('needs_reply')
+    expect(result.error).toContain('did not modify')
+    expect(result.items.find((item) => item.id === created.item.id)?.aiState).toBe('needs_reply')
   })
 })

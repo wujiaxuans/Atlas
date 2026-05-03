@@ -59,6 +59,27 @@ declare global {
     sdkSessionId?: string
   }
 
+  interface WorkspacePendingQuestion {
+    active: boolean
+    question: string
+    options: string[]
+    raw: string
+  }
+
+  interface ReplyPendingQuestionInput {
+    kind: 'learning'
+    id: string
+    message: string
+  }
+
+  interface ReplyPendingQuestionResult {
+    ok: boolean
+    status: 'needs_reply' | 'ready'
+    items: WorkspaceBoardItem[]
+    error?: string
+    sdkSessionId?: string
+  }
+
   interface WorkspaceBoardItemDetail {
     item: WorkspaceBoardItem
     detailMarkdown: string
@@ -93,6 +114,7 @@ declare global {
   interface WorkspaceSessionTimeline {
     session: WorkspaceSession | null
     messages: WorkspaceChatMessage[]
+    pendingQuestion?: WorkspacePendingQuestion
   }
 
   interface CreateDailySessionResult {
@@ -165,6 +187,7 @@ declare global {
       createWorkspaceBoardItem: (input: WorkspaceBoardCreateInput) => Promise<WorkspaceBoardCreateResult>
       generateWorkspaceBoardItem: (input: { kind: WorkspaceBoardKind; id: string }) => Promise<WorkspaceBoardGenerationResult>
       retryWorkspaceBoardGeneration: (input: { kind: WorkspaceBoardKind; id: string }) => Promise<WorkspaceBoardGenerationResult>
+      replyPendingQuestion: (input: ReplyPendingQuestionInput) => Promise<ReplyPendingQuestionResult>
       readWorkspaceBoardItemDetail: (input: { kind: WorkspaceBoardKind; id: string }) => Promise<WorkspaceBoardItemDetail>
       updateWorkspaceBoardItem: (kind: WorkspaceBoardKind, id: string, patch: Partial<Pick<WorkspaceBoardItem, 'status' | 'priority' | 'aiState'>>) => Promise<WorkspaceBoardItem[]>
       listDailySessions: () => Promise<WorkspaceSession[]>

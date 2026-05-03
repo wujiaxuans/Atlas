@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useRef } from 'react';
-import * as ContextMenu from '@radix-ui/react-context-menu';
 import { FileText, Folder, Plus, X } from 'lucide-react';
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '../ui/context-menu';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs';
 
 type FileItem = {
   id: string;
@@ -392,8 +393,8 @@ export function MiniViewFiles({ onClose, position, onPositionChange }: any) {
           <div className="mv-empty">DROP FILES HERE</div>
         )}
         {recentFiles.map((it) => (
-          <ContextMenu.Root key={it.id}>
-            <ContextMenu.Trigger asChild>
+          <ContextMenu key={it.id}>
+            <ContextMenuTrigger asChild>
               <div className="mv-item"
                    onDoubleClick={() => handleFileDoubleClick(it)}>
                 <span className="ico">
@@ -404,18 +405,16 @@ export function MiniViewFiles({ onClose, position, onPositionChange }: any) {
                 <span className="name">{it.name}</span>
                 <span className="path">{it.path}</span>
               </div>
-            </ContextMenu.Trigger>
-            <ContextMenu.Portal>
-              <ContextMenu.Content className="mv-context-menu">
-                <ContextMenu.Item className="mv-context-item" onClick={() => handleFileDoubleClick(it)}>
-                  Open
-                </ContextMenu.Item>
-                <ContextMenu.Item className="mv-context-item" onClick={() => handleOpenInExplorer(it)}>
-                  Show in Explorer
-                </ContextMenu.Item>
-              </ContextMenu.Content>
-            </ContextMenu.Portal>
-          </ContextMenu.Root>
+            </ContextMenuTrigger>
+            <ContextMenuContent>
+              <ContextMenuItem onClick={() => handleFileDoubleClick(it)}>
+                Open
+              </ContextMenuItem>
+              <ContextMenuItem onClick={() => handleOpenInExplorer(it)}>
+                Show in Explorer
+              </ContextMenuItem>
+            </ContextMenuContent>
+          </ContextMenu>
         ))}
       </div>
 
@@ -824,17 +823,18 @@ export function LearningBoardWindow({ onClose, position, onPositionChange, kind 
                 <X size={18} />
               </button>
             </div>
-            <div className="board-detail-tabs">
-              <button className={detailTab === 'detail' ? 'active' : ''} onClick={() => setDetailTab('detail')}>
-                {isWork ? '任务详情' : '学习详情'}
-              </button>
-              <button className={detailTab === 'plan' ? 'active' : ''} onClick={() => setDetailTab('plan')}>
-                {isWork ? '阶段分析' : '学习计划'}
-              </button>
-            </div>
-            <div className="board-detail-body">
-              {detailTab === 'detail' ? (
-                <div className="board-detail-section">
+            <Tabs value={detailTab} onValueChange={(value) => setDetailTab(value as 'detail' | 'plan')}>
+              <TabsList className="board-detail-tabs" aria-label={isWork ? '任务详情分类' : '学习详情分类'}>
+                <TabsTrigger value="detail">
+                  {isWork ? '任务详情' : '学习详情'}
+                </TabsTrigger>
+                <TabsTrigger value="plan">
+                  {isWork ? '阶段分析' : '学习计划'}
+                </TabsTrigger>
+              </TabsList>
+              <div className="board-detail-body">
+                <TabsContent value="detail">
+                  <div className="board-detail-section">
                   <div>
                     <span>{isWork ? '任务目标' : '学习目标'}</span>
                     <p>{selected.title}</p>
@@ -847,9 +847,10 @@ export function LearningBoardWindow({ onClose, position, onPositionChange, kind 
                     <span>Next Action</span>
                     <p>{isWork ? '继续推进当前任务，完整对话请进入 Main Panel 办公页。' : '继续推进当前学习项，完整对话请进入 Main Panel 学习页。'}</p>
                   </div>
-                </div>
-              ) : (
-                <div className="board-detail-section">
+                  </div>
+                </TabsContent>
+                <TabsContent value="plan">
+                  <div className="board-detail-section">
                   <div>
                     <span>{isWork ? '小目标' : '章节计划'}</span>
                     <p>{isWork ? '把当前任务拆成 3 个可执行小目标，并持续更新完成状态。' : '根据当前主题拆成 3 个学习小节，并按优先级推进。'}</p>
@@ -862,9 +863,10 @@ export function LearningBoardWindow({ onClose, position, onPositionChange, kind 
                     <span>{isWork ? '风险阻塞' : '复盘重点'}</span>
                     <p>{isWork ? '记录依赖、风险和需要用户确认的问题。' : '完成后记录卡点、关键概念与下一轮复盘问题。'}</p>
                   </div>
-                </div>
-              )}
-            </div>
+                  </div>
+                </TabsContent>
+              </div>
+            </Tabs>
             {selected.aiState === 'error' && (
               <div className="board-create-actions">
                 <button type="button" className="primary" onClick={() => triggerBoardGeneration(selected.id, true)}>
@@ -1038,18 +1040,18 @@ export function SettingsWindow({ onClose, position, onPositionChange }: any) {
         </button>
       </div>
 
-      <div className="settings-shell">
-        <div className="settings-tabs">
-          <button className={tab === 'profile' ? 'active' : ''} onClick={() => setTab('profile')}>
+      <Tabs value={tab} onValueChange={(value) => setTab(value as 'profile' | 'config')} className="settings-shell">
+        <TabsList className="settings-tabs" aria-label="设置分类">
+          <TabsTrigger value="profile">
             个性化
-          </button>
-          <button className={tab === 'config' ? 'active' : ''} onClick={() => setTab('config')}>
+          </TabsTrigger>
+          <TabsTrigger value="config">
             配置
-          </button>
-        </div>
+          </TabsTrigger>
+        </TabsList>
 
         <div className="settings-body">
-          {tab === 'profile' ? (
+          <TabsContent value="profile">
             <div className="settings-grid">
               <label className="settings-field">
                 <span>AI 对话风格 *</span>
@@ -1094,7 +1096,8 @@ export function SettingsWindow({ onClose, position, onPositionChange }: any) {
                 <input value={draft.todayStatusOptions} onChange={(e) => update('todayStatusOptions', e.target.value)} />
               </label>
             </div>
-          ) : (
+          </TabsContent>
+          <TabsContent value="config">
             <div className="settings-grid">
               <label className="settings-field span-2">
                 <span>Workspace 路径</span>
@@ -1150,9 +1153,9 @@ export function SettingsWindow({ onClose, position, onPositionChange }: any) {
                 </button>
               </div>
             </div>
-          )}
+          </TabsContent>
         </div>
-      </div>
+      </Tabs>
 
       <div className="settings-actions">
         <span>{status === 'error' ? '保存失败' : status === 'saving' ? 'saving' : requiredReady ? 'ready' : '必填项未完成'}</span>

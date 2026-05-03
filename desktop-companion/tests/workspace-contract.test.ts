@@ -8,7 +8,8 @@ let workspaceRoot = ''
 let userDataRoot = ''
 let failNextBoardWrite = false
 
-async function loadWorkspace() {
+async function loadWorkspace(options: { writeSettings?: boolean } = {}) {
+  const writeSettings = options.writeSettings ?? true
   vi.resetModules()
   vi.doMock('fs/promises', async () => {
     const actual = await vi.importActual<typeof import('fs/promises')>('fs/promises')
@@ -36,11 +37,13 @@ async function loadWorkspace() {
   }))
 
   await mkdir(userDataRoot, { recursive: true })
-  await writeFile(
-    join(userDataRoot, 'atlas-settings.json'),
-    JSON.stringify({ workspacePath: workspaceRoot }),
-    'utf8'
-  )
+  if (writeSettings) {
+    await writeFile(
+      join(userDataRoot, 'atlas-settings.json'),
+      JSON.stringify({ workspacePath: workspaceRoot }),
+      'utf8'
+    )
+  }
 
   return import('../src/main/workspace.ts')
 }
@@ -196,5 +199,28 @@ describe('workspace board contract', () => {
     expect(sessionsIndex).not.toMatch(/\| s\d+ \| study /)
     expect(learningFiles.filter((name) => /^l\d+\.md$/.test(name))).toEqual([])
     expect(sessionFiles.filter((name) => /-study-l\d+\.md$/.test(name))).toEqual([])
+  })
+
+  test('runtime fallback seeds a userData workspace instead of writing default template', async () => {
+    const templateRoot = join(resolve(tempRoot, '..'), 'default-workspace')
+    await mkdir(join(templateRoot, 'learning'), { recursive: true })
+    await mkdir(join(templateRoot, 'sessions'), { recursive: true })
+    await writeFile(join(templateRoot, 'learning', 'BOARD.md'), '# Learning Board\n\n## 当前列表\n\n| id | title | status | priority | ai_state | next_action | updated_at | file |\n|---|---|---|---|---|---|---|---|\n', 'utf8')
+    await writeFile(join(templateRoot, 'sessions', 'INDEX.md'), '# Sessions Index\n\n## 当前列表\n\n| id | mode | item_id | task_id | title | parent_status | started_at | updated_at | file |\n|---|---|---|---|---|---|---|---|---|\n', 'utf8')
+
+    const workspace = await loadWorkspace({ writeSettings: false })
+    const result = await workspace.createWorkspaceBoardItem({
+      kind: 'learning',
+      title: '运行态隔离',
+      status: 'todo',
+      priority: 2
+    })
+
+    const runtimeBoard = await readFile(join(userDataRoot, 'workspace', 'learning', 'BOARD.md'), 'utf8')
+    const templateBoard = await readFile(join(templateRoot, 'learning', 'BOARD.md'), 'utf8')
+    expect(result.item.id).toBe('l001')
+    expect(runtimeBoard).toContain('| l001 | 运行态隔离 | todo | 2 | generating |')
+    expect(templateBoard).not.toContain('| l001 |')
+    expect(workspace.getDefaultWorkspaceRoot()).toBe(join(userDataRoot, 'workspace'))
   })
 })

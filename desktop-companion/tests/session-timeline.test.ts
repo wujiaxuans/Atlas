@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import {
   appendTimelineEntries,
+  parsePendingQuestion,
   parseTimelineMessages,
   updateMarkdownFrontmatterField
 } from '../src/main/session-timeline.ts'
@@ -47,5 +48,26 @@ describe('session timeline markdown helpers', () => {
     const next = updateMarkdownFrontmatterField(baseSession, 'updated_at', '2026-05-03T01:05:00.000Z')
 
     expect(next).toMatch(/updated_at: 2026-05-03T01:05:00\.000Z/)
+  })
+
+  test('parsePendingQuestion reads active question and options', () => {
+    const session = `${baseSession}
+## Pending Question
+
+status: active
+question: 你想先学命令还是配置？
+options:
+- 先学命令
+- 先学配置
+
+## Quiz
+`
+
+    expect(parsePendingQuestion(session)).toEqual({
+      active: true,
+      question: '你想先学命令还是配置？',
+      options: ['先学命令', '先学配置'],
+      raw: 'status: active\nquestion: 你想先学命令还是配置？\noptions:\n- 先学命令\n- 先学配置'
+    })
   })
 })

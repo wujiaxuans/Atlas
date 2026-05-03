@@ -6,7 +6,7 @@ import type {
   WorkspaceSessionLookup,
   WorkspaceSettings
 } from './workspace'
-import type { ClaudeChatInput, GenerateWorkspaceBoardItemInput } from './claude'
+import type { ClaudeChatInput, GenerateWorkspaceBoardItemInput, ReplyPendingQuestionInput } from './claude'
 
 const boardKinds = new Set<WorkspaceBoardKind>(['learning', 'work'])
 const pathKinds = new Set<WorkspacePathKind>(['file', 'folder', 'both'])
@@ -82,6 +82,18 @@ export function normalizeBoardGenerationInput(input: unknown): GenerateWorkspace
   const id = limitedString(data.id, 200)
   if (!id) throw new Error('Board item id is required')
   return { kind: data.kind, id }
+}
+
+export function normalizeReplyPendingQuestionInput(input: unknown): ReplyPendingQuestionInput {
+  const data = asRecord(input)
+  if (data.kind !== 'learning') {
+    throw new Error(`Unknown pending question kind: ${String(data.kind)}`)
+  }
+  const id = limitedString(data.id, 200)
+  if (!id) throw new Error('Board item id is required')
+  const message = limitedString(data.message, 20000)
+  if (!message) throw new Error('Reply message is required')
+  return { kind: 'learning', id, message }
 }
 
 export function normalizeBoardUpdateInput(input: unknown): UpdateWorkspaceBoardItemInput {

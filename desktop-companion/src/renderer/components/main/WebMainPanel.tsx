@@ -19,6 +19,18 @@ import {
   X,
 } from 'lucide-react';
 import { SettingsPanel } from '../settings/SettingsPanel';
+import { Button } from '../ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle
+} from '../ui/dialog';
+import { Input } from '../ui/input';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs';
+import { Textarea } from '../ui/textarea';
 
 type MainTab = 'daily' | 'files' | 'learn' | 'office' | 'settings';
 type DockSide = 'left' | 'right' | null;
@@ -678,15 +690,14 @@ function FilesPage() {
 
 function OrganizeDialog({ rules, organizing, onPick, onManage, onClose }: any) {
   return (
-    <div className="mp2-modal-backdrop">
-      <div className="mp2-organize-dialog">
-        <div className="mp2-modal-hd">
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent className="mp2-organize-dialog">
+        <DialogHeader>
           <div>
-            <span>FILE ORGANIZE</span>
-            <strong>选择整理方式</strong>
+            <DialogDescription>FILE ORGANIZE</DialogDescription>
+            <DialogTitle>选择整理方式</DialogTitle>
           </div>
-          <button onClick={onClose}><X size={16} /></button>
-        </div>
+        </DialogHeader>
         {organizing ? (
           <div className="mp2-organize-loading">
             <span />
@@ -705,13 +716,13 @@ function OrganizeDialog({ rules, organizing, onPick, onManage, onClose }: any) {
               ))}
             </div>
             <div className="mp2-modal-ft">
-              <button onClick={onManage}>管理整理方式 →</button>
-              <button onClick={onClose}>取消</button>
+              <Button variant="ghost" onClick={onManage}>管理整理方式 →</Button>
+              <Button variant="ghost" onClick={onClose}>取消</Button>
             </div>
           </>
         )}
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -731,15 +742,14 @@ function RulesDialog({ customRules, onSave, onClose }: any) {
   }
 
   return (
-    <div className="mp2-modal-backdrop">
-      <div className="mp2-rules-dialog">
-        <div className="mp2-modal-hd">
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent className="mp2-rules-dialog">
+        <DialogHeader>
           <div>
-            <span>ORGANIZE RULES</span>
-            <strong>管理整理方式</strong>
+            <DialogDescription>ORGANIZE RULES</DialogDescription>
+            <DialogTitle>管理整理方式</DialogTitle>
           </div>
-          <button onClick={onClose}><X size={16} /></button>
-        </div>
+        </DialogHeader>
 
         <div className="mp2-rules-body">
           <div className="mp2-rules-section">
@@ -755,24 +765,24 @@ function RulesDialog({ customRules, onSave, onClose }: any) {
           <div className="mp2-rules-section">
             <div className="mp2-rules-row">
               <span className="mp2-rules-label">用户自定义</span>
-              <button onClick={addRule}><Plus size={13} /> 新增整理方式</button>
+              <Button variant="primary" size="sm" onClick={addRule}><Plus size={13} /> 新增整理方式</Button>
             </div>
             {rules.map((rule: any) => (
               <div className="mp2-rule-card editable" key={rule.id}>
-                <input value={rule.name} onChange={(event) => updateRule(rule.id, { name: event.target.value })} />
-                <textarea value={rule.prompt} rows={3} onChange={(event) => updateRule(rule.id, { prompt: event.target.value })} />
-                <button onClick={() => deleteRule(rule.id)}>删除</button>
+                <Input value={rule.name} onChange={(event) => updateRule(rule.id, { name: event.target.value })} />
+                <Textarea value={rule.prompt} rows={3} onChange={(event) => updateRule(rule.id, { prompt: event.target.value })} />
+                <Button variant="ghost" size="sm" onClick={() => deleteRule(rule.id)}>删除</Button>
               </div>
             ))}
           </div>
         </div>
 
-        <div className="mp2-modal-ft">
-          <button onClick={onClose}>取消</button>
-          <button className="primary" onClick={() => onSave(rules)}>保存</button>
-        </div>
-      </div>
-    </div>
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose}>取消</Button>
+          <Button variant="primary" onClick={() => onSave(rules)}>保存</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -1012,15 +1022,24 @@ function WorkPage({ kind, onOpenBoard }: any) {
           </div>
         </div>
 
-        <div className="mp2-subtabs">
-          {tabs.map((name) => (
-            <button key={name} className={tab === name ? 'active' : ''} onClick={() => setTab(name)}>
-              {name}
-            </button>
-          ))}
-        </div>
+        <Tabs value={tab} onValueChange={setTab}>
+          <TabsList className="mp2-subtabs" aria-label={isLearn ? '学习详情分类' : '任务详情分类'}>
+            {tabs.map((name) => (
+              <TabsTrigger key={name} value={name}>
+                {name}
+              </TabsTrigger>
+            ))}
+          </TabsList>
 
-        {tab === '对话' ? <ChatPane kind={kind} item={current} /> : <DocPane tab={tab} kind={kind} item={current} />}
+          <TabsContent value="对话">
+            <ChatPane kind={kind} item={current} onBoardItems={replaceBoardItems} />
+          </TabsContent>
+          {tabs.filter((name) => name !== '对话').map((name) => (
+            <TabsContent key={name} value={name}>
+              <DocPane tab={name} kind={kind} item={current} />
+            </TabsContent>
+          ))}
+        </Tabs>
       </section>
       )}
 
@@ -1128,19 +1147,26 @@ function defaultChatMessages(kind: 'daily' | 'learn' | 'office', item: any): { r
   ];
 }
 
-function ChatPane({ kind, item }: any) {
+function ChatPane({ kind, item, onBoardItems }: any) {
   const [activeSession, setActiveSession] = useState('');
   const [sessions, setSessions] = useState<WorkspaceSession[]>([]);
   const [draft, setDraft] = useState('');
+  const [replyDraft, setReplyDraft] = useState('');
   const [sending, setSending] = useState(false);
+  const [replying, setReplying] = useState(false);
   const [loadingTimeline, setLoadingTimeline] = useState(isElectronRenderer());
   const [timelineError, setTimelineError] = useState<string | null>(null);
+  const [replyError, setReplyError] = useState<string | null>(null);
+  const [pendingQuestion, setPendingQuestion] = useState<WorkspacePendingQuestion | null>(null);
   const [messages, setMessages] = useState<{ role: 'user' | 'assistant'; text: string; timestamp?: string }[]>(() => defaultChatMessages(kind, item));
 
   useEffect(() => {
     let cancelled = false;
     setDraft('');
+    setReplyDraft('');
     setTimelineError(null);
+    setReplyError(null);
+    setPendingQuestion(null);
     setActiveSession('');
 
     if (!window.electron) {
@@ -1162,11 +1188,13 @@ function ChatPane({ kind, item }: any) {
         if (cancelled) return;
         setSessions(result.session ? [result.session] : []);
         setActiveSession(result.session?.id || '');
+        setPendingQuestion(result.pendingQuestion || null);
         setMessages(result.messages.length > 0 ? result.messages : defaultChatMessages(kind, item));
       })
       .catch(() => {
         if (cancelled) return;
         setTimelineError('读取 session 历史失败');
+        setPendingQuestion(null);
         setMessages(defaultChatMessages(kind, item));
       })
       .finally(() => {
@@ -1206,10 +1234,78 @@ function ChatPane({ kind, item }: any) {
     }
   }
 
+  async function submitPendingReply() {
+    const text = replyDraft.trim();
+    if (!text || replying || kind !== 'learn' || !item?.id) return;
+
+    setReplying(true);
+    setReplyError(null);
+    setMessages((list) => [...list, { role: 'user', text }]);
+
+    try {
+      const result = await window.electron.replyPendingQuestion({ kind: 'learning', id: item.id, message: text });
+      onBoardItems?.(result.items);
+      if (!result.ok) {
+        setReplyError(result.error || 'Claude 没有推进追问，请重试。');
+        setMessages((list) => [...list, { role: 'assistant', text: result.error || 'Claude 没有推进追问，请重试。' }]);
+        return;
+      }
+
+      setReplyDraft('');
+      if (result.status === 'ready') setPendingQuestion(null);
+      setMessages((list) => [...list, { role: 'assistant', text: result.status === 'ready' ? '已继续推进学习计划。' : 'Claude 提出了新的追问。' }]);
+
+      const timeline = await window.electron.readSessionTimeline({
+        kind,
+        parentId: item.id,
+      });
+      setSessions(timeline.session ? [timeline.session] : []);
+      setActiveSession(timeline.session?.id || activeSession);
+      setPendingQuestion(timeline.pendingQuestion || null);
+      if (timeline.messages.length > 0) setMessages(timeline.messages);
+    } catch {
+      setReplyError('追问回复失败，请检查 Claude 配置后重试。');
+      setMessages((list) => [...list, { role: 'assistant', text: '追问回复失败，请检查 Claude 配置后重试。' }]);
+    } finally {
+      setReplying(false);
+    }
+  }
+
   return (
     <div className="mp2-chat">
       <div className="mp2-messages">
         {timelineError && <div className="mp2-tree-empty is-error">{timelineError}</div>}
+        {kind === 'learn' && item?.ai === 'needs_reply' && pendingQuestion?.active && (
+          <div className="mp2-tree-empty">
+            <strong>{pendingQuestion.question}</strong>
+            {pendingQuestion.options.length > 0 && (
+              <div className="mp2-work-actions">
+                {pendingQuestion.options.map((option) => (
+                  <button key={option} onClick={() => setReplyDraft(option)}>{option}</button>
+                ))}
+              </div>
+            )}
+            {replyError && <span>{replyError}</span>}
+            <div className="mp2-input">
+              <span>&gt;</span>
+              <textarea
+                rows={1}
+                value={replyDraft}
+                placeholder="回复 Claude 的追问"
+                onChange={(event) => setReplyDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && !event.shiftKey) {
+                    event.preventDefault();
+                    void submitPendingReply();
+                  }
+                }}
+              />
+              <button disabled={replying || !replyDraft.trim()} onClick={() => void submitPendingReply()}>
+                回复追问
+              </button>
+            </div>
+          </div>
+        )}
         {messages.map((message, index) => (
           <div key={`${message.role}-${index}`} className={`mp2-msg ${message.role === 'user' ? 'user' : ''}`}>
             <span>{message.role === 'user' ? 'You' : 'Atlas'}</span>

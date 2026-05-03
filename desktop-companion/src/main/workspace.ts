@@ -1,14 +1,16 @@
 import { app, dialog, shell } from 'electron'
 import { execFile } from 'child_process'
-import { readFileSync } from 'fs'
+import { cpSync, existsSync, mkdirSync, readFileSync } from 'fs'
 import { mkdir, readdir, readFile, rm, stat, writeFile } from 'fs/promises'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'path'
 import { promisify } from 'util'
 import {
   appendTimelineEntries,
+  parsePendingQuestion,
   parseTimelineMessages,
   updateMarkdownFrontmatterField,
-  type TimelineMessage
+  type TimelineMessage,
+  type WorkspacePendingQuestion
 } from './session-timeline'
 
 const APP_WORKSPACE_ROOT = resolve(process.env.ATLAS_WORKSPACE_ROOT || join(app.getAppPath(), '..'))
@@ -131,6 +133,7 @@ export interface WorkspaceSession {
 export interface WorkspaceSessionTimeline {
   session: WorkspaceSession | null
   messages: TimelineMessage[]
+  pendingQuestion?: WorkspacePendingQuestion
 }
 
 export interface WorkspaceSessionLookup {
@@ -158,7 +161,7 @@ const settingsDefaults: WorkspaceSettings = {
   occupation: '',
   userDetails: '',
   todayStatusOptions: '悠闲 / 放松 / 小忙 / 累了 / 快寄了',
-  workspacePath: FALLBACK_WORKSPACE_ROOT,
+  workspacePath: getUserWorkspaceRoot(),
   claudeCliPath: 'auto-detect',
   claudeEnv: '系统环境变量',
   claudeVariables: '',
@@ -188,13 +191,38 @@ function getLocalSettingsPath(): string {
   return join(app.getPath('userData'), 'atlas-settings.json')
 }
 
+function getUserWorkspaceRoot(): string {
+  return join(app.getPath('userData'), 'workspace')
+}
+
+function ensureUserWorkspaceRoot(): string {
+  const userWorkspaceRoot = getUserWorkspaceRoot()
+  if (existsSync(userWorkspaceRoot)) return userWorkspaceRoot
+
+  if (existsSync(FALLBACK_WORKSPACE_ROOT)) {
+    cpSync(FALLBACK_WORKSPACE_ROOT, userWorkspaceRoot, { recursive: true })
+  } else {
+    mkdirSync(userWorkspaceRoot, { recursive: true })
+  }
+
+  return userWorkspaceRoot
+}
+
+function resolveConfiguredWorkspaceRoot(value: unknown): string {
+  const workspacePath = typeof value === 'string' ? value.trim() : ''
+  if (!workspacePath) return ensureUserWorkspaceRoot()
+
+  const resolved = resolve(workspacePath)
+  if (resolved === FALLBACK_WORKSPACE_ROOT) return ensureUserWorkspaceRoot()
+  return resolved
+}
+
 function getWorkspaceRoot(): string {
   try {
     const parsed = JSON.parse(readFileSync(getLocalSettingsPath(), 'utf8')) as { workspacePath?: unknown }
-    const workspacePath = typeof parsed.workspacePath === 'string' ? parsed.workspacePath.trim() : ''
-    return workspacePath ? resolve(workspacePath) : FALLBACK_WORKSPACE_ROOT
+    return resolveConfiguredWorkspaceRoot(parsed.workspacePath)
   } catch {
-    return FALLBACK_WORKSPACE_ROOT
+    return ensureUserWorkspaceRoot()
   }
 }
 
@@ -460,12 +488,14 @@ export async function readActiveSessionTimeline(input: WorkspaceSessionLookup): 
     const content = await readFile(join(getWorkspaceRoot(), row.file), 'utf8')
     return {
       session: rowToWorkspaceSession(row),
-      messages: parseTimelineMessages(content)
+      messages: parseTimelineMessages(content),
+      pendingQuestion: parsePendingQuestion(content)
     }
   } catch {
     return {
       session: rowToWorkspaceSession(row),
-      messages: []
+      messages: [],
+      pendingQuestion: { active: false, question: '', options: [], raw: '' }
     }
   }
 }
@@ -1348,7 +1378,7 @@ export async function readWorkspaceSettings(): Promise<WorkspaceSettings> {
     ...profile,
     ...local,
     onboardingCompleted: profile.onboardingCompleted ?? false,
-    workspacePath: String(local.workspacePath || settingsDefaults.workspacePath)
+    workspacePath: resolveConfiguredWorkspaceRoot(local.workspacePath || settingsDefaults.workspacePath)
   }
 }
 
@@ -1413,7 +1443,7 @@ function normalizeSettings(settings: WorkspaceSettings): WorkspaceSettings {
     occupation: String(settings.occupation || '').trim(),
     userDetails: String(settings.userDetails || '').trim(),
     todayStatusOptions: String(settings.todayStatusOptions || settingsDefaults.todayStatusOptions).trim(),
-    workspacePath: resolve(String(settings.workspacePath || FALLBACK_WORKSPACE_ROOT).trim()),
+    workspacePath: resolveConfiguredWorkspaceRoot(settings.workspacePath),
     claudeCliPath: String(settings.claudeCliPath || 'auto-detect').trim(),
     claudeEnv: String(settings.claudeEnv || settingsDefaults.claudeEnv).trim(),
     claudeVariables: String(settings.claudeVariables || '').trim(),

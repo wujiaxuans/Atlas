@@ -4,6 +4,13 @@ export interface TimelineMessage {
   timestamp: string
 }
 
+export interface WorkspacePendingQuestion {
+  active: boolean
+  question: string
+  options: string[]
+  raw: string
+}
+
 export function parseTimelineMessages(content: string): TimelineMessage[] {
   const timeline = extractTimeline(content)
   if (!timeline) return []
@@ -59,13 +66,60 @@ export function updateMarkdownFrontmatterField(content: string, key: string, val
   return content.replace(frontmatter[0], `---\n${nextBlock.trimEnd()}\n---`)
 }
 
-function extractTimeline(content: string): string {
-  const timelineHeading = content.match(/^## Timeline\s*$/m)
-  if (!timelineHeading || timelineHeading.index === undefined) return ''
+export function parsePendingQuestion(content: string): WorkspacePendingQuestion {
+  const raw = extractSection(content, 'Pending Question')
+  if (!raw) return { active: false, question: '', options: [], raw: '' }
 
-  const start = timelineHeading.index + timelineHeading[0].length
+  const question = raw.match(/^question:\s*(.+)$/im)?.[1]?.trim()
+    || raw.match(/^-\s+\[\s\]\s+(.+)$/m)?.[1]?.trim()
+    || ''
+  const options = parsePendingOptions(raw)
+  const active = /^status:\s*active\b/im.test(raw)
+    || (Boolean(question) && !/^status:\s*(resolved|closed|done|inactive)\b/im.test(raw))
+    || /^-\s+\[\s\]\s+.+/m.test(raw)
+
+  return {
+    active,
+    question,
+    options,
+    raw
+  }
+}
+
+function extractTimeline(content: string): string {
+  return extractSection(content, 'Timeline')
+}
+
+function extractSection(content: string, heading: string): string {
+  const sectionHeading = content.match(new RegExp(`^## ${escapeRegExp(heading)}\\s*$`, 'm'))
+  if (!sectionHeading || sectionHeading.index === undefined) return ''
+
+  const start = sectionHeading.index + sectionHeading[0].length
   const end = findNextHeadingIndex(content, start)
   return content.slice(start, end).trim()
+}
+
+function parsePendingOptions(raw: string): string[] {
+  const lines = raw.split(/\r?\n/)
+  const options: string[] = []
+  let inOptions = false
+
+  for (const line of lines) {
+    if (/^options:\s*$/i.test(line.trim())) {
+      inOptions = true
+      continue
+    }
+    if (inOptions) {
+      const option = line.match(/^-\s+(.+)$/)?.[1]?.trim()
+      if (option) {
+        options.push(option)
+        continue
+      }
+      if (line.trim()) break
+    }
+  }
+
+  return options
 }
 
 function findNextHeadingIndex(content: string, start: number): number {

@@ -805,6 +805,12 @@ svg,
   color: var(--accent);
 }
 
+.board-detail-tabs .ui-tabs-trigger[data-state='active'] {
+  border-color: rgba(124, 255, 178, 0.3);
+  background: rgba(124, 255, 178, 0.08);
+  color: var(--accent);
+}
+
 .board-detail-body {
   padding: 16px;
   color: var(--ink-3);
@@ -1050,6 +1056,7 @@ svg,
 }
 
 .settings-field.span-2,
+.ui-field.span-2,
 .settings-config-card {
   grid-column: span 2;
 }
@@ -1146,6 +1153,261 @@ svg,
 .settings-actions button:disabled {
   cursor: default;
   opacity: 0.38;
+}
+
+.ui-button {
+  min-height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(232, 230, 223, 0.025);
+  color: var(--ink-3);
+  font: inherit;
+  line-height: 1;
+  padding: 0 12px;
+  outline: none;
+  transition: border-color 120ms ease-out, background-color 120ms ease-out, color 120ms ease-out, box-shadow 120ms ease-out;
+}
+
+.ui-button:hover:not(:disabled) {
+  border-color: rgba(232, 230, 223, 0.16);
+  background: rgba(232, 230, 223, 0.045);
+  color: var(--ink);
+}
+
+.ui-button:focus-visible,
+.ui-input:focus,
+.ui-select:focus,
+.ui-textarea:focus,
+.ui-tabs-trigger:focus-visible,
+.ui-context-menu-item:focus-visible {
+  border-color: rgba(124, 255, 178, 0.36);
+  box-shadow: 0 0 0 3px rgba(124, 255, 178, 0.11);
+}
+
+.ui-button:disabled {
+  cursor: default;
+  opacity: 0.38;
+}
+
+.ui-button-primary {
+  border-color: rgba(124, 255, 178, 0.28);
+  background: rgba(124, 255, 178, 0.09);
+  color: var(--accent);
+}
+
+.ui-button-ghost {
+  background: transparent;
+}
+
+.ui-button-danger {
+  border-color: rgba(196, 106, 106, 0.28);
+  background: rgba(196, 106, 106, 0.08);
+  color: #c46a6a;
+}
+
+.ui-button-sm {
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: 11px;
+}
+
+.ui-button-lg {
+  min-height: 34px;
+  padding: 0 14px;
+}
+
+.ui-icon-button {
+  width: 32px;
+  min-width: 32px;
+  padding: 0;
+  border-radius: 999px;
+}
+
+.ui-field {
+  display: grid;
+  gap: 6px;
+}
+
+.ui-field-label,
+.ui-field-hint {
+  color: var(--ink-5);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+}
+
+.ui-field-hint {
+  color: var(--ink-4);
+  letter-spacing: 0;
+}
+
+.ui-input,
+.ui-select,
+.ui-textarea {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(232, 230, 223, 0.025);
+  color: var(--ink);
+  font: inherit;
+  outline: none;
+}
+
+.ui-input,
+.ui-select {
+  height: 34px;
+  padding: 0 10px;
+}
+
+.ui-textarea {
+  min-height: 78px;
+  resize: none;
+  padding: 10px;
+}
+
+.ui-separator {
+  height: 1px;
+  background: var(--line);
+}
+
+.ui-tabs-list {
+  display: flex;
+  gap: 6px;
+}
+
+.ui-tabs-trigger {
+  min-height: 30px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-4);
+  font: inherit;
+  outline: none;
+  padding: 0 10px;
+}
+
+.ui-tabs-trigger[data-state='active'] {
+  border-color: rgba(124, 255, 178, 0.24);
+  background: rgba(124, 255, 178, 0.075);
+  color: var(--accent);
+}
+
+.settings-tabs.ui-tabs-list {
+  display: block;
+}
+
+.settings-tabs .ui-tabs-trigger {
+  width: 100%;
+  height: 34px;
+  justify-content: flex-start;
+  margin-bottom: 8px;
+  text-align: left;
+}
+
+.board-detail-tabs.ui-tabs-list {
+  display: flex;
+}
+
+.ui-dialog-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 260;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.48);
+}
+
+.ui-dialog-content {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  z-index: 261;
+  transform: translate(-50%, -50%);
+  border: 1px solid rgba(232, 230, 223, 0.1);
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(24, 24, 27, 0.98), rgba(13, 13, 15, 0.98));
+  box-shadow: 0 28px 78px rgba(0, 0, 0, 0.54), inset 0 0 0 1px rgba(232, 230, 223, 0.025);
+  color: var(--ink);
+  outline: none;
+}
+
+.ui-dialog-close {
+  position: absolute;
+  right: 12px;
+  top: 10px;
+}
+
+.ui-dialog-header {
+  min-height: 50px;
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid rgba(232, 230, 223, 0.06);
+  padding: 9px 46px 9px 16px;
+}
+
+.ui-dialog-title {
+  display: block;
+  color: var(--ink);
+  font-size: 13px;
+  margin: 0;
+}
+
+.ui-dialog-description {
+  margin: 3px 0 0;
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.ui-dialog-footer {
+  min-height: 50px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  border-top: 1px solid rgba(232, 230, 223, 0.06);
+  padding: 10px 12px;
+}
+
+.ui-context-menu-content {
+  min-width: 148px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--glass-2);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.42);
+  color: var(--ink-2);
+  font: 12px var(--font-sans);
+  z-index: 500;
+}
+
+.ui-context-menu-item {
+  padding: 7px 10px;
+  border-radius: 5px;
+  outline: 0;
+  cursor: pointer;
+}
+
+.ui-context-menu-item:hover,
+.ui-context-menu-item[data-highlighted] {
+  color: var(--ink);
+  background: rgba(232, 230, 223, 0.06);
+}
+
+.ui-tooltip-content {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--glass-2);
+  color: var(--ink-2);
+  font: 11px var(--font-sans);
+  padding: 6px 8px;
+  z-index: 520;
 }
 
 .mp2-panel {
@@ -1579,6 +1841,22 @@ svg,
   flex-direction: column;
 }
 
+.mp2-workspace > .ui-tabs,
+.mp2-workspace > .ui-tabs > .ui-tabs-content {
+  flex: 1;
+  min-height: 0;
+}
+
+.mp2-workspace > .ui-tabs {
+  display: flex;
+  flex-direction: column;
+}
+
+.mp2-workspace > .ui-tabs > .ui-tabs-content[data-state='active'] {
+  display: flex;
+  flex-direction: column;
+}
+
 .mp2-create-overlay {
   position: absolute;
   inset: 0;
@@ -1831,6 +2109,12 @@ button.mp2-meta-chip.path {
 }
 
 .mp2-subtabs button.active {
+  border-color: rgba(124, 255, 178, 0.26);
+  color: var(--accent);
+  background: rgba(124, 255, 178, 0.07);
+}
+
+.mp2-subtabs .ui-tabs-trigger[data-state='active'] {
   border-color: rgba(124, 255, 178, 0.26);
   color: var(--accent);
   background: rgba(124, 255, 178, 0.07);

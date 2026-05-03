@@ -1,4 +1,6 @@
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
+import { join } from 'path'
+import { parsePendingQuestion } from './session-timeline'
 import {
   appendActiveSessionTurn,
   getDefaultWorkspaceRoot,
@@ -48,6 +50,20 @@ export interface GenerateWorkspaceBoardItemResult {
   sdkSessionId?: string
 }
 
+export interface ReplyPendingQuestionInput {
+  kind: 'learning'
+  id: string
+  message: string
+}
+
+export interface ReplyPendingQuestionResult {
+  ok: boolean
+  status: 'needs_reply' | 'ready'
+  items: WorkspaceBoardItem[]
+  error?: string
+  sdkSessionId?: string
+}
+
 export interface ClaudeConfigValidationResult {
   ok: boolean
   resolvedPath?: string
@@ -81,13 +97,64 @@ export async function generateWorkspaceBoardItem(
       throw new Error('Claude SDK returned but did not complete required sections in target markdown files')
     }
 
-    const status = hasActivePendingQuestion(after.sessionMarkdown) ? 'needs_reply' : 'ready'
+    const status = parsePendingQuestion(after.sessionMarkdown).active ? 'needs_reply' : 'ready'
     const items = await updateWorkspaceBoardItem(input.kind, input.id, { aiState: status })
     return { status, items, text: sdk.text, sdkSessionId: sdk.sdkSessionId }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     const items = await markGenerationError(input.kind, input.id)
     return { status: 'error', items, error: message }
+  }
+}
+
+export async function replyPendingQuestion(input: ReplyPendingQuestionInput): Promise<ReplyPendingQuestionResult> {
+  const message = input.message.trim()
+  if (!message) {
+    return {
+      ok: false,
+      status: 'needs_reply',
+      items: await preserveNeedsReply(input.id),
+      error: 'Reply message is required'
+    }
+  }
+
+  try {
+    const before = await readWorkspaceBoardGenerationContext('learning', input.id)
+    const pending = parsePendingQuestion(before.sessionMarkdown)
+    if (!pending.active) {
+      return {
+        ok: false,
+        status: 'needs_reply',
+        items: await preserveNeedsReply(input.id),
+        error: 'No active pending question found'
+      }
+    }
+
+    const settings = await readWorkspaceSettings()
+    const sdk = await runClaudeSDKQuery(buildPendingReplyPrompt(before, settings, pending.raw, message), settings, 300000, 12)
+    const after = await readWorkspaceBoardGenerationContext('learning', input.id)
+
+    if (!replyMarkdownProgressed(before, after)) {
+      return {
+        ok: false,
+        status: 'needs_reply',
+        items: await preserveNeedsReply(input.id),
+        error: 'Claude SDK returned but did not modify target markdown files',
+        sdkSessionId: sdk.sdkSessionId
+      }
+    }
+
+    const nextPending = parsePendingQuestion(after.sessionMarkdown)
+    const status = nextPending.active ? 'needs_reply' : 'ready'
+    const items = await updateWorkspaceBoardItem('learning', input.id, { aiState: status })
+    return { ok: true, status, items, sdkSessionId: sdk.sdkSessionId }
+  } catch (error) {
+    return {
+      ok: false,
+      status: 'needs_reply',
+      items: await preserveNeedsReply(input.id),
+      error: error instanceof Error ? error.message : String(error)
+    }
   }
 }
 
@@ -251,6 +318,30 @@ function requiredGenerationSectionsReady(
     && sessionPlan.length > 20
 }
 
+function replyMarkdownProgressed(
+  before: Awaited<ReturnType<typeof readWorkspaceBoardGenerationContext>>,
+  after: Awaited<ReturnType<typeof readWorkspaceBoardGenerationContext>>
+): boolean {
+  if (!targetMarkdownChanged(before, after)) return false
+  if (before.sessionMarkdown === after.sessionMarkdown) return false
+
+  const sessionProgressed = markdownSection(before.sessionMarkdown, 'Timeline') !== markdownSection(after.sessionMarkdown, 'Timeline')
+    || markdownSection(before.sessionMarkdown, 'Conversation Summary') !== markdownSection(after.sessionMarkdown, 'Conversation Summary')
+    || parsePendingQuestion(before.sessionMarkdown).raw !== parsePendingQuestion(after.sessionMarkdown).raw
+  const detailProgressed = markdownSection(before.detailMarkdown, '学习详情') !== markdownSection(after.detailMarkdown, '学习详情')
+    || markdownSection(before.detailMarkdown, '学习计划') !== markdownSection(after.detailMarkdown, '学习计划')
+
+  return sessionProgressed && detailProgressed
+}
+
+async function preserveNeedsReply(id: string): Promise<WorkspaceBoardItem[]> {
+  try {
+    return await updateWorkspaceBoardItem('learning', id, { aiState: 'needs_reply' })
+  } catch {
+    return listWorkspaceBoard('learning')
+  }
+}
+
 function markdownSection(markdown: string, heading: string): string {
   const escaped = heading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   return markdown.match(new RegExp(`## ${escaped}\\s*\\n+([\\s\\S]*?)(?=\\n## |$)`))?.[1]?.trim() || ''
@@ -265,6 +356,9 @@ function buildFirstGenerationPrompt(
   settings: Awaited<ReturnType<typeof readWorkspaceSettings>>
 ): string {
   const mode = context.item.kind === 'learning' ? '学习项' : '办公任务'
+  const workspaceRoot = getDefaultWorkspaceRoot()
+  const itemFile = join(workspaceRoot, context.item.file)
+  const sessionFile = join(workspaceRoot, context.session.file)
   return `你是 Atlas 桌面助手，正在处理 ${mode} 的首轮生成。
 
 用户偏好：
@@ -276,11 +370,11 @@ function buildFirstGenerationPrompt(
 - trigger=create
 - board_id=${context.item.id}
 - title=${context.item.title}
-- session=${context.session.id} ${context.session.file}
+- session=${context.session.id} ${sessionFile}
 
 必须修改这些 workspace Markdown 文件：
-- ${context.item.file}
-- ${context.session.file}
+- ${itemFile}
+- ${sessionFile}
 
 当前详情文件：
 ${context.detailMarkdown}
@@ -303,12 +397,53 @@ ${context.sessionMarkdown}
 `
 }
 
-function hasActivePendingQuestion(sessionMarkdown: string): boolean {
-  const section = sessionMarkdown.match(/## Pending Question\s*\n+([\s\S]*?)(?=\n## |$)/)?.[1]?.trim() ?? ''
-  if (!section) return false
-  if (/^status:\s*active\b/im.test(section)) return true
-  if (/active/i.test(section) && /\?|\？|question\s*:/i.test(section)) return true
-  return /^-\s+\[\s\]\s+.+/m.test(section)
+function buildPendingReplyPrompt(
+  context: Awaited<ReturnType<typeof readWorkspaceBoardGenerationContext>>,
+  settings: Awaited<ReturnType<typeof readWorkspaceSettings>>,
+  pendingQuestionRaw: string,
+  userReply: string
+): string {
+  const workspaceRoot = getDefaultWorkspaceRoot()
+  const itemFile = join(workspaceRoot, context.item.file)
+  const sessionFile = join(workspaceRoot, context.session.file)
+  return `你是 Atlas 桌面助手，正在处理学习项的 Pending Question 回复。
+
+用户偏好：
+- 对话风格：${settings.chatStyle}
+- 输出语言：${settings.outputLanguage}
+- 学习偏好：${settings.learningPreference || '未设置'}
+
+生成上下文：
+- trigger=reply_pending_question
+- board_id=${context.item.id}
+- title=${context.item.title}
+- session=${context.session.id} ${sessionFile}
+
+必须修改这些 workspace Markdown 文件：
+- ${itemFile}
+- ${sessionFile}
+
+当前 active Pending Question：
+${pendingQuestionRaw}
+
+用户回复：
+${userReply}
+
+当前学习详情文件：
+${context.detailMarkdown}
+
+当前 session 文件：
+${context.sessionMarkdown}
+
+执行约束：
+- 不要联网，不要打开外部 URL；只根据当前上下文和用户回复继续推进学习项。
+- 当前两个文件的内容已经完整提供，不要先调用 Read；直接使用 MultiEdit/Edit/Write 修改目标文件。
+- 必须修改 session 的 Timeline、Conversation Summary、Pending Question 中至少一个关键区域，并推进学习详情或学习计划。
+- 如果还需要用户继续决策，请在 session 的 "## Pending Question" 中写入新的 active 问题和可选 options。
+- 如果不再需要用户回复，请清空或标记 Pending Question 为 resolved/inactive。
+- 不要修改 board 表的 ai_state；Atlas 会根据文件状态更新。
+- 完成后只回复一句 "DONE"。
+`
 }
 
 async function persistClaudeTurn(input: ClaudeChatInput, userText: string, assistantText: string): Promise<string | undefined> {

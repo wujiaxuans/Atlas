@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld('electron', {
   createWorkspaceBoardItem: (input: unknown) => ipcRenderer.invoke('workspace:create-board-item', input),
   generateWorkspaceBoardItem: (input: unknown) => ipcRenderer.invoke('workspace:generate-board-item', input),
   retryWorkspaceBoardGeneration: (input: unknown) => ipcRenderer.invoke('workspace:retry-board-generation', input),
+  replyPendingQuestion: (input: unknown) => ipcRenderer.invoke('workspace:reply-pending-question', input),
   readWorkspaceBoardItemDetail: (input: unknown) => ipcRenderer.invoke('workspace:read-board-item-detail', input),
   updateWorkspaceBoardItem: (kind: string, id: string, patch: unknown) => ipcRenderer.invoke('workspace:update-board-item', kind, id, patch),
   listDailySessions: () => ipcRenderer.invoke('workspace:list-daily-sessions'),

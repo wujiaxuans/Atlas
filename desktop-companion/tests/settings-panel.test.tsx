@@ -45,7 +45,7 @@ describe('SettingsPanel Claude config', () => {
     const user = userEvent.setup()
     render(<SettingsPanel />)
 
-    await user.click(await screen.findByRole('button', { name: '配置' }))
+    await user.click(await screen.findByRole('tab', { name: '配置' }))
     await user.selectOptions(screen.getByLabelText('Claude 模型'), 'custom')
     await user.type(screen.getByLabelText('自定义模型'), 'deepseek-v4-pro')
     await user.click(screen.getByRole('button', { name: '保存' }))
@@ -61,7 +61,7 @@ describe('SettingsPanel Claude config', () => {
     const user = userEvent.setup()
     render(<SettingsPanel />)
 
-    await user.click(await screen.findByRole('button', { name: '配置' }))
+    await user.click(await screen.findByRole('tab', { name: '配置' }))
     await user.click(screen.getByRole('button', { name: '测试连接' }))
     expect(await screen.findByText(/sdk-test/)).toBeTruthy()
 
