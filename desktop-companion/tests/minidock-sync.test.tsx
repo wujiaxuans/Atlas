@@ -104,6 +104,21 @@ describe('MiniDock workspace sync', () => {
     })
   })
 
+  test('opens real flashcards from an attached learning session', async () => {
+    const user = userEvent.setup()
+    useUIStore.setState({ miniState: 'drag_wait', dockMode: 'learn' })
+    render(<MiniDock />)
+
+    fireEvent.drop(screen.getByText('拖入学习看板卡片，或打开学习页'), {
+      dataTransfer: dataTransferFor('learn', 'l001', 'Claude Code')
+    })
+
+    await user.click(await screen.findByRole('button', { name: '抽查闪卡' }))
+    expect(await screen.findByText('什么是 CLAUDE.md？')).toBeTruthy()
+
+    expect(window.electron.ensureLearningQuiz).toHaveBeenCalledWith({ kind: 'learning', id: 'l001' })
+  })
+
   test('loads dropped office session and shows send failures inline', async () => {
     const user = userEvent.setup()
     ;(window.electron.readSessionTimeline as any).mockResolvedValueOnce({

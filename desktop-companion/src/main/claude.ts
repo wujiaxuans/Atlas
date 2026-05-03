@@ -4,8 +4,10 @@ import { parseLearningQuizCards, type LearningQuizCard } from './quiz'
 import { parsePendingQuestion } from './session-timeline'
 import {
   appendActiveSessionTurn,
+  appendActiveSessionAssistantTurn,
   getDefaultWorkspaceRoot,
   listWorkspaceBoard,
+  readActiveSessionTimeline,
   readWorkspaceBoardGenerationContext,
   readWorkspaceSettings,
   updateWorkspaceBoardItem,
@@ -547,7 +549,25 @@ ${context.sessionMarkdown}
 }
 
 async function persistClaudeTurn(input: ClaudeChatInput, userText: string, assistantText: string): Promise<string | undefined> {
-  if (input.kind === 'daily' && !input.sessionId && !input.sessionFile) return undefined
+  if (input.kind === 'daily') {
+    if (!input.sessionId && !input.sessionFile) return undefined
+    const timeline = await readActiveSessionTimeline({
+      kind: 'daily',
+      sessionId: input.sessionId,
+      sessionFile: input.sessionFile
+    })
+    const isInitialUserAlreadyStored = timeline.messages.length === 1
+      && timeline.messages[0]?.role === 'user'
+      && timeline.messages[0]?.text === userText
+    if (isInitialUserAlreadyStored) {
+      return appendActiveSessionAssistantTurn({
+        kind: 'daily',
+        sessionId: input.sessionId,
+        sessionFile: input.sessionFile,
+        assistantText
+      })
+    }
+  }
   return appendActiveSessionTurn({
     kind: input.kind,
     parentId: input.parentId,

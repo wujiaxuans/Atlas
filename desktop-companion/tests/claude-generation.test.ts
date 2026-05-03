@@ -281,6 +281,25 @@ describe('Claude SDK generation state loop', () => {
     expect(timeline.messages.map((message) => message.text)).toEqual(expect.arrayContaining(['继续', '可以，先列三件事。']))
   })
 
+  test('does not duplicate initial daily user turn when replying to a newly created session', async () => {
+    const { workspace, claude } = await loadModules()
+    const daily = await workspace.createDailySession({ message: '今天整理一下' })
+    onQuery = () => [
+      { type: 'assistant', message: { content: [{ type: 'text', text: '先列三件事。' }] }, session_id: 'sdk-session-daily-first' }
+    ]
+
+    await claude.sendClaudeChat({
+      kind: 'daily',
+      message: '今天整理一下',
+      sessionId: daily.session.id,
+      sessionFile: daily.session.file
+    })
+    const timeline = await workspace.readActiveSessionTimeline({ kind: 'daily', sessionId: daily.session.id })
+
+    expect(timeline.messages.filter((message) => message.role === 'user' && message.text === '今天整理一下')).toHaveLength(1)
+    expect(timeline.messages.map((message) => message.text)).toContain('先列三件事。')
+  })
+
   test('reply pending question clears active question and marks item ready', async () => {
     const { workspace, claude } = await loadModules()
     const created = await createLearningFixture(workspace)

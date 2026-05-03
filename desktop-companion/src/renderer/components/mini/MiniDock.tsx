@@ -241,12 +241,7 @@ export function MiniDock() {
             sessionId: dailySession?.id,
             sessionFile: dailySession?.file,
             messages: [{ role: 'assistant', text: dailyMessage }]
-          }) : () => attachQuickSession({
-            kind: 'learn',
-            mode: 'flashcard',
-            title: '抽查闪卡',
-            messages: [{ role: 'assistant', text: activeNudge.quickReplies[0]?.value || '开始抽查。' }]
-          })}
+          }) : () => { void beginDockMode('learn') }}
           onSecondary={dailyMessage ? () => {
             setDailyMessage('')
             ignoreNudge()
@@ -311,6 +306,11 @@ export function MiniDock() {
             sessionFile={quickSession?.sessionFile}
             itemSummary={quickSession?.itemSummary}
             messages={quickSession?.messages}
+            onOpenFlashcard={quickSession?.kind === 'learn' && quickSession.parentId ? () => attachQuickSession({
+              ...quickSession,
+              mode: 'flashcard',
+              messages: []
+            }) : undefined}
             onOpenMain={() => openMainView((quickSession?.kind ?? dockMode) === 'office' ? 'office' : (quickSession?.kind ?? dockMode) === 'learn' ? 'learn' : 'daily')}
             onClose={ignoreNudge}
           />
@@ -648,6 +648,7 @@ function DockCardQuickSession({
   sessionFile,
   itemSummary,
   messages,
+  onOpenFlashcard,
   onOpenMain,
   onClose
 }: {
@@ -658,6 +659,7 @@ function DockCardQuickSession({
   sessionFile?: string
   itemSummary?: string
   messages?: Array<{ role: 'assistant' | 'user'; text: string }>
+  onOpenFlashcard?: () => void
   onOpenMain: () => void
   onClose: () => void
 }) {
@@ -704,6 +706,7 @@ function DockCardQuickSession({
           <div className="md-session-line">
             <span className="md-avatar"><img src={avatarIp} alt="avatar" /></span>
             <span>{title || 'quick session'}</span>
+            {onOpenFlashcard && <button onClick={onOpenFlashcard}>抽查闪卡</button>}
             <button className="md-session-close" onClick={onClose} aria-label="CLOSE">
               <XIcon size={13} strokeWidth={1.6} />
             </button>

@@ -795,6 +795,28 @@ export async function appendActiveSessionTurn(input: WorkspaceSessionLookup & {
   return now
 }
 
+export async function appendActiveSessionAssistantTurn(input: WorkspaceSessionLookup & {
+  assistantText: string
+}): Promise<string | undefined> {
+  const row = await findSessionRow(input)
+  if (!row?.file) return undefined
+
+  const now = new Date().toISOString()
+  const sessionPath = join(getWorkspaceRoot(), row.file)
+  const content = await readFile(sessionPath, 'utf8')
+  const nextContent = updateMarkdownFrontmatterField(
+    appendTimelineEntries(content, [
+      { role: 'assistant', text: input.assistantText, timestamp: now }
+    ]),
+    'updated_at',
+    now
+  )
+
+  await writeFile(sessionPath, nextContent, 'utf8')
+  await touchSessionRow(row, now)
+  return now
+}
+
 export async function createDailySession(input: unknown): Promise<CreateDailySessionResult> {
   const message = normalizeDailyMessage(input)
   const rows = await readSessionRows()
