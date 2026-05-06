@@ -64,12 +64,6 @@
       "dist/**/*",
       "resources/**/*"
     ],
-    "extraResources": [
-      {
-        "from": "../default-workspace",
-        "to": "default-workspace"
-      }
-    ],
     "win": {
       "signAndEditExecutable": false,
       "target": [
