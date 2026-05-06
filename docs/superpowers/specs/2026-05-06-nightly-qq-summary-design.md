@@ -1,102 +1,102 @@
-# Nightly QQ Learning and Work Summary Design
+# 每晚 QQ 学习/办公总结设计
 
-## Goal
+## 目标
 
-When the desktop companion app is running, send the user a QQ message every day at local time 23:59 with Claude's summary of that day's learning and office work.
+当桌面助手应用正在运行时，每天本地时间 23:59 通过 QQ 给用户发送一条 Claude 生成的今日学习/办公总结。
 
-The feature does not need to run when the app is closed. It does not summarize ordinary daily chat sessions.
+这个功能不要求在应用关闭后继续运行，也不总结普通 daily 闲聊会话。
 
-## Assumptions
+## 假设
 
-- The QQ bot is already connected through Claude's MCP development channel.
-- The app does not store a QQ recipient. Claude and the connected `qqbot` MCP server use their existing default user/bot context.
-- "Today" means the machine's local calendar day.
-- Only sessions with `mode` equal to `study` or `work` are included.
+- QQ 机器人已经通过 Claude 的 MCP development channel 连接好。
+- app 不保存 QQ 接收人。Claude 和已连接的 `qqbot` MCP server 使用现有默认用户/机器人上下文。
+- “今日”按本机本地日期判断。
+- 只纳入 `mode` 为 `study` 或 `work` 的 session。
 
-## Recommended Approach
+## 推荐方案
 
-Add a small main-process nightly summary service.
+在 Electron 主进程中新增一个轻量 nightly summary service。
 
-On app ready, the service schedules a timeout for the next local 23:59. When it fires, it:
+应用 ready 后，service 计算下一次本地 23:59 并设置 timeout。触发时：
 
-1. Checks whether today's report was already sent.
-2. Reads `sessions/INDEX.md`.
-3. Selects `study` and `work` sessions whose `updated_at` falls on today's local date.
-4. Reads the matching session markdown files.
-5. Calls Claude with a prompt that asks for a concise QQ-friendly learning/work report and instructs Claude to send it through the connected `qqbot` MCP.
-6. Marks the day as sent only after the Claude call completes successfully.
-7. Schedules the next day.
+1. 检查当天是否已经成功发送过报告。
+2. 读取 `sessions/INDEX.md`。
+3. 筛选 `updated_at` 属于今天且 `mode` 为 `study` 或 `work` 的 session。
+4. 读取匹配 session 的 markdown 文件。
+5. 调用 Claude，要求生成适合 QQ 的简短学习/办公报告，并通过已连接的 `qqbot` MCP 发给用户。
+6. 只有 Claude 调用成功完成后，才把当天标记为已发送。
+7. 安排下一天的定时任务。
 
-The service should live under `desktop-companion/src/main/` and be started from `src/main/index.ts` after existing startup tasks.
+service 放在 `desktop-companion/src/main/` 下，并在 `src/main/index.ts` 的现有启动任务之后启动。
 
 ## Claude Runtime
 
-Do not expand the normal chat runtime permissions.
+不要扩大普通聊天 runtime 的 MCP 或工具权限。
 
-The nightly report uses a dedicated Claude invocation that starts from the existing runtime config, then adds only what the QQ delivery needs:
+nightly report 使用独立 Claude 调用：从现有 runtime config 出发，只为这次任务追加 QQ 发送所需配置：
 
 - `extraArgs: { "dangerously-load-development-channels": "server:qqbot" }`
-- an allow list for the qqbot MCP send tool if the SDK exposes a stable tool name in this environment
+- 如果当前 SDK 环境能稳定暴露 qqbot MCP 发送工具名，再把该工具加入 allow list
 
-If the exact MCP tool name is not discoverable statically, the prompt should explicitly instruct Claude to use the connected `qqbot` tool to send the message, and tests should assert that the runtime includes the development channel flag.
+如果无法静态确认准确 MCP 工具名，prompt 必须明确要求 Claude 使用已连接的 `qqbot` 工具发送消息；测试需要断言 runtime 包含 development channel flag。
 
-## Prompt Shape
+## Prompt 形态
 
-The prompt should include:
+prompt 应包含：
 
-- user's language and profile settings
-- the selected session metadata
-- the relevant session markdown content
-- a strict instruction to summarize only today's learning and office work
-- a strict instruction to send one QQ message via `qqbot`
-- a fallback message when there is no learning/work activity today
+- 用户语言和 profile settings
+- 被选中的 session metadata
+- 相关 session markdown 内容
+- 只总结今日学习/办公的明确约束
+- 通过 `qqbot` 发送一条 QQ 消息的明确指令
+- 今日没有学习/办公活动时的 fallback 消息
 
-The QQ message should be brief and scannable:
+QQ 消息应简短、易扫读：
 
-- title line with date
-- learning section if learning sessions exist
-- office work section if work sessions exist
-- next focus or reminder if supported by session content
+- 日期标题行
+- 有学习 session 时包含学习部分
+- 有 work session 时包含办公部分
+- 如果 session 内容支持，给出下一步重点或提醒
 
-## De-Duplication
+## 去重
 
-Persist a lightweight local state file in Electron `userData`, for example `nightly-summary-state.json`.
+在 Electron `userData` 下保存一个轻量本地状态文件，例如 `nightly-summary-state.json`。
 
-The state records the last successfully sent local date:
+状态只记录最近一次成功发送的本地日期：
 
 ```json
 { "lastSentDate": "2026-05-06" }
 ```
 
-This prevents duplicate sends during dev reloads or multiple timer starts. Failed sends are not marked as sent, so the app can retry on the next scheduled trigger or manual test hook if one is added later.
+这样可以避免 dev reload 或重复启动 timer 导致同一天重复发送。发送失败不写入已发送状态，因此之后仍可在下一次触发或未来的手动测试入口中重试。
 
-## Error Handling
+## 错误处理
 
-- Missing or unreadable session files are skipped.
-- If the session index is missing or no relevant sessions exist, Claude still sends a short "today has no learning/office report" message.
-- Claude or qqbot failure is logged in the main process and does not crash the app.
-- The next day's timer is always scheduled after a trigger attempt.
+- 缺失或无法读取的 session 文件直接跳过。
+- 如果 session index 缺失，或今天没有相关 session，Claude 仍发送一条简短的“今日暂无学习/办公报告”消息。
+- Claude 或 qqbot 失败时只在主进程记录日志，不让 app 崩溃。
+- 每次触发尝试结束后都继续安排下一天的 timer。
 
-## Testing
+## 测试
 
-Add focused unit coverage for pure logic:
+新增聚焦纯逻辑的单元测试：
 
-- next trigger calculation for before and after 23:59
-- same-day de-duplication
-- session filtering excludes `daily` and non-today rows
-- prompt construction includes study/work content and omits daily content
+- 23:59 前后都能正确计算下一次触发时间。
+- 同一天已发送后不会重复发送。
+- session 筛选会排除 `daily` 和非今日 rows。
+- prompt 构造包含 study/work 内容，并排除 daily 内容。
 
-Run:
+运行：
 
 ```bash
 npm run typecheck
 npm test
 ```
 
-## Out of Scope
+## 不做的范围
 
-- Running while the app is closed.
-- QQ recipient selection UI.
-- Manual resend UI.
-- Summarizing ordinary daily chat sessions.
-- Changing default Claude chat MCP/tool permissions.
+- 应用关闭后仍运行。
+- QQ 接收人选择 UI。
+- 手动重发 UI。
+- 总结普通 daily 闲聊会话。
+- 改变默认 Claude 聊天的 MCP 或工具权限。
