@@ -3,6 +3,7 @@
 .vite/
 .worktrees/
 .claude/settings.local.json
+default-workspace/
 .agents/skills/huashu-design/
 .claude/skills/huashu-design/
 
